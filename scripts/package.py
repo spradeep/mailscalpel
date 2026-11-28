@@ -195,6 +195,7 @@ def main() -> None:
                 )
             summary.write(f"| Archive | {archive.stat().st_size:,} | — | — |\n\n")
             summary.write(f"JSON: `{report_name}`. RSS, PSS and private memory were not measured.\n\n")
+    print("FOOTPRINT_JSON=" + json.dumps(report, sort_keys=True, separators=(",", ":")))
     print(f"Wrote {archive} and {report_name}")
 
 
