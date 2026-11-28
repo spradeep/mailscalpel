@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MPL-2.0
+/target/
+/.git-local/
+/dist/
+__pycache__/
+/.cargo/config.local.toml
+/data/
+/logs/
+*.log
+*.eml
+*.mbox
+*.zip
+*.tar.gz
+*.env
+.env.*
+!.env.example
+!tests/fixtures/synthetic/*.eml
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

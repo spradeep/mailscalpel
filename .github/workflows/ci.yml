@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: MPL-2.0
+name: Validate
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: validate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux window dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev libx11-dev
+      - name: Install pinned Rust
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy rustfmt
+      - name: Select pinned Rust
+        run: rustup default 1.100.1
+      - name: Record runner target
+        run: rustc -vV
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-1.100.1-${{ hashFiles('**/Cargo.lock') }}
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --locked
+      - name: All feature tests
+        run: cargo test --workspace --all-features --locked
+      - name: Release build
+        run: cargo build --workspace --release --locked
+      - name: CLI smoke
+        run: cargo run -p mailbox-cli --locked -- --help
+
+  dependency_review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - run: rustup default 1.100.1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deny-${{ runner.os }}-${{ runner.arch }}-1.100.1-${{ hashFiles('**/Cargo.lock') }}
+      - run: cargo install cargo-deny --version 0.20.2 --locked
+      - run: cargo deny check advisories licenses sources
