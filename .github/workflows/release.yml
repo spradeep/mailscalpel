@@ -2,6 +2,7 @@
 name: MailScalpel release draft
 on:
   push:
+    branches: [main] # Temporary P0.0 packaging dry run; remove after verification.
     tags: ["v*"]
   workflow_dispatch:
     inputs:
