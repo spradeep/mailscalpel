@@ -11,6 +11,8 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo test --workspace --all-features --locked
 cargo build --workspace --release --locked
+cargo build --workspace --profile compact --locked
+python -m unittest discover -s scripts -p 'test_*.py'
 ```
 
 `--locked` fails if `Cargo.lock` is absent or stale. On POSIX shells and PowerShell these Cargo commands are the same. On Windows launch `target\release\mailbox-cli.exe`; on POSIX launch `target/release/mailbox-cli`. Use `cargo run -p mailbox-gui` for the window. Do not use real accounts or secrets in tests or issue reports.
