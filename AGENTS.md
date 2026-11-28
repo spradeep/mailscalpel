@@ -103,14 +103,14 @@ mailscalpel/
     mailscalpel-gui/{Cargo.toml,src/main.rs}
   tests/fixtures/       # synthetic EML and protocol transcripts
   scripts/              # only if cross-platform helper is justified
-  packaging/           # later packaging; P0 simple archives
+  packaging/           # draft release notes; P0 uses simple archives
   docs/
     STATUS.md
     ARCHITECTURE.md
-    P0-BENCHMARKS.md
+    BENCHMARKS.md
     TESTING.md
     adr/
-  .github/workflows/{ci.yml,artifacts.yml}
+  .github/workflows/{ci.yml,artifacts.yml,dev-artifacts.yml,release.yml}
 ```
 
 This is a target layout, not a requirement to create empty files. Add modules only when useful. Workspace `resolver` and edition must match pinned compiler. Keep public API documentation short and accurate. Use workspace shared dependencies where appropriate; avoid re-exporting library-specific protocol types into GUI or CLI.
