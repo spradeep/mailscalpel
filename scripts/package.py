@@ -37,6 +37,14 @@ with ZipFile(archive, "w", compression=ZIP_DEFLATED) as bundle:
         bundle.write(file, file.name)
     bundle.writestr("BUILD-METADATA.txt", metadata)
 
+expected = {file.name for file in files} | {"BUILD-METADATA.txt"}
+with ZipFile(archive) as bundle:
+    if set(bundle.namelist()) != expected:
+        raise SystemExit("Archive member list does not match package inputs")
+    bad_member = bundle.testzip()
+    if bad_member is not None:
+        raise SystemExit(f"Corrupt archive member: {bad_member}")
+
 digest = sha256(archive.read_bytes()).hexdigest()
 (dist / f"{name}.zip.sha256").write_text(f"{digest}  {archive.name}\n")
 print(archive)

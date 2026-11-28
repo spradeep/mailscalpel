@@ -1,32 +1,39 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Status — 2026-11-28
 
-## P0.0
+## Completed milestone: P0.0
 
-Source scaffold prepared: three-crate workspace, shared startup identity, clap CLI, disconnected eframe GUI, MPL-2.0 licence, contributor/security/architecture docs, native validation workflow, and manual unsigned artifact workflow. No network or mailbox operations are implemented.
-
-P0.0 is **not complete**. GitHub Actions generated `Cargo.lock` at remote commit `2568270`, and its 305 resolved packages are present locally with the same Git blob hash (`471da14`). This environment still cannot resolve crates.io, and eframe is absent from the local registry cache. The directory has an empty, read-only `.git` mount, so Git metadata was initialized separately in `.git-local/.git`. Standard `git status` does not detect it; use `git -C .git-local status` until the mount is fixed. Shell Git cannot consistently resolve `github.com`; the GitHub integration uploads changes. The local and remote commit histories differ, so re-clone or reconcile once normal Git access is available.
+The three-crate workspace, shared core startup identity, clap CLI, disconnected egui GUI, MPL-2.0 licence, documentation, pinned Rust 1.100.1 toolchain, `Cargo.lock`, native CI, and unsigned artifact workflow are in place. No mail networking, persistence, or remote mutation exists. The lockfile resolves 305 packages and matches the GitHub-generated blob hash `471da14`.
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Stable version verification | PASS | Rust upstream announced 1.100.1 on 2026-11-27; `rust-toolchain.toml` pins it. |
-| Local compiler | PARTIAL | `rustc` and `cargo` report 1.100.0; `rustup` is absent. Exact pin untested locally. |
-| Formatting | PASS | `cargo fmt --all -- --check` exit 0 after formatting. |
-| Workspace manifest | PASS | `cargo metadata --format-version 1 --no-deps --offline` finds all three crates. |
-| Core unit test | PASS | `rustc --edition 2024 --test crates/mailbox-core/src/lib.rs -o /tmp/mailbox-core-p00-tests` and executable: 1 passed. |
-| Workspace tests / all features | NOT RUN | `cargo test --workspace --locked --offline` stops resolving uncached clap 4.6.10; eframe is also uncached. |
-| Clippy / release build | NOT RUN | Both commands attempted with `--locked --offline`; both stop at dependency resolution before analysis or compilation. |
-| CLI smoke / GUI launch | NOT RUN | Dependency resolution and lockfile unavailable; no desktop launch attempted. |
-| Workflow YAML and packaging syntax | PASS | Both workflows parse as YAML; `scripts/package.py` parses with Python AST. Runtime packaging untested. |
-| Native CI and artifacts | NOT RUN | [First CI run](https://github.com/spradeep/mailscalpel/actions/runs/46171399936) failed on a malformed `rustup` command. [Second run](https://github.com/spradeep/mailscalpel/actions/runs/46171910796) reached Clippy but lacked `Cargo.lock` at checkout; a new run with the lockfile is pending. No artifact yet. |
-| Licence/advisory review | NOT RUN | Initial CI rejected bundled egui font licences OFL-1.1 and Ubuntu-font-1.0; policy amended. Full review awaits a new run. |
+| Local formatting and manifest | PASS | `cargo fmt --all -- --check`; `cargo metadata --locked --offline --format-version 1 --no-deps`. |
+| Local core unit test | PASS | `rustc --edition 2024 --test crates/mailbox-core/src/lib.rs` and test executable: 1 passed. |
+| Local dependency checks | NOT RUN | Local Rust is 1.100.0 without rustup; crates.io DNS fails and eframe is not cached. `cargo test --workspace --locked --offline` stops before compilation at uncached clap 4.6.10. Clippy and release build stop at the same point. |
+| Native CI | PASS | [Validation run](https://github.com/spradeep/mailscalpel/actions/runs/46172188600): Ubuntu 24.04 x64, Windows 2025 x64, macOS 15 arm64 all passed formatting, Clippy, workspace tests, all-feature tests, release build, and CLI help smoke check with `--locked`. |
+| Dependency review | PASS | Same validation run: `cargo deny check advisories licenses sources` passed after explicit review of egui font licences OFL-1.1 and Ubuntu-font-1.0. A full redistribution notice inventory remains for public release. |
+| Unsigned archives | PASS | [Artifact run](https://github.com/spradeep/mailscalpel/actions/runs/46172789456): Linux x64, Windows x64, macOS ARM64 jobs passed. Each package script checked expected archive members and ZIP CRC, wrote build metadata and a SHA-256 checksum, and uploaded an artifact. The artifacts expire after 14 days. |
+| Physical GUI launches | NOT RUN | CI compiled the GUI on each OS; no physical desktop launch was performed. |
+| Benchmarks | NOT RUN | P0.0 has no performance measurements. |
 
-## P0 gate status
+Earlier failed runs exposed and fixed a malformed `rustup` command, missing lockfile at checkout, and omitted egui font licences. The successful runs above are the acceptance evidence; no failed result is being counted as a pass.
 
-G1–G9: **NOT RUN** as acceptance gates. The one direct core unit test and formatting check do not establish any gate. G1 needs locked builds/tests and downloadable artifacts on all three OSes. Other gates belong to later P0 milestones.
+## P0 gates
 
-## Next task and blockers
+| Gate | Status | Evidence or next step |
+| --- | --- | --- |
+| G1 Build | PASS | Locked native CI and three downloadable unsigned artifacts linked above. Physical GUI launch remains a manual portability check. |
+| G2 IMAP | NOT RUN | P0.2. |
+| G3 POP3 | NOT RUN | P0.3. |
+| G4 Gmail | NOT RUN | P0.4. |
+| G5 GUI workload | NOT RUN | P0.5. |
+| G6 Streaming | NOT RUN | P0.2 and P0.7. |
+| G7 Privacy | NOT RUN | P0.6. |
+| G8 Safety | NOT RUN | P0.1 and protocol transcript tests. |
+| G9 Evidence | NOT RUN | Benchmark report in P0.7. |
 
-Complete P0.0 before P0.1: run the locked commands in CI, review `cargo deny` output and dependency licences, build and inspect each native artifact, and manually launch each GUI where possible. Fix resulting build/API issues and record run URLs and failures here. The `.git` mount prevents conventional local Git use; reconcile or re-clone the GitHub repository once normal filesystem/network access is available. Do not claim P0.0 or P0 complete before this evidence exists.
+## Next task and outstanding decisions
 
-No benchmark measurements yet. Rust/egui, protocol libraries, OAuth, and persistent storage decisions remain open. Sources consulted: [Rust 1.100.1 announcement](https://blog.rust-lang.org/2026/11/27/Rust-1.100.1/), [eframe 0.37 API and features](https://docs.rs/eframe/0.37.0/eframe/fn.run_native.html), [clap 4.6.10 metadata](https://docs.rs/crate/clap/4.6.10), and [GitHub runner images](https://github.com/actions/runner-images).
+P0.1 is next: models, errors, read-only policy, session/path model, and mock fixtures, with no real connection. Rust/egui remains provisional until P0.7 measurements. Protocol adapters, OAuth, and persistent storage are unselected. There is no benchmark result yet.
+
+The current workspace has an empty read-only `.git` mount. Git metadata lives in `.git-local/.git`; `git -C .git-local status` works, while plain `git status` does not. Shell Git cannot consistently resolve `github.com`, so GitHub integration commits have different history from the local workaround. Re-clone into a normal directory for conventional Git use. No real mailbox or credentials were used.
