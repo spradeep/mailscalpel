@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Contributing
 
-Install [rustup](https://rustup.rs/) from its official site. `rustup` selects the exact toolchain from `rust-toolchain.toml`; `cargo` is Rust's package manager and build tool. A workspace groups three crates (packages): reusable `mailbox-core`, `mailbox-cli`, and `mailbox-gui`. `Cargo.lock` pins resolved dependency versions across machines; commit it when dependency resolution is available. Cargo features enable optional dependency code; the GUI chooses eframe's Glow renderer and desktop window features explicitly.
+Install [rustup](https://rustup.rs/) from its official site. `rustup` selects the exact toolchain from `rust-toolchain.toml`; `cargo` is Rust's package manager and build tool. A workspace groups three crates (packages): reusable `mailbox-core`, `mailbox-cli`, and `mailbox-gui`. `Cargo.lock` pins resolved dependency versions across machines and is committed with the workspace. Cargo features enable optional dependency code; the GUI chooses eframe's Glow renderer and desktop window features explicitly.
 
 From the repository root run:
 
