@@ -2,10 +2,6 @@
 name: Build unsigned artifacts
 on:
   workflow_dispatch:
-  # P0.0 artifact smoke run; remove this push trigger after verification.
-  push:
-    branches: [main]
-    paths: [.github/workflows/artifacts.yml, scripts/package.py]
 
 permissions:
   contents: read
