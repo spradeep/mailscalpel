@@ -2,10 +2,6 @@
 name: Build unsigned artifacts
 on:
   workflow_dispatch:
-  # Temporary P0.0 footprint smoke run; remove after verification.
-  push:
-    branches: [main]
-    paths: [.github/workflows/artifacts.yml, scripts/package.py]
 
 permissions:
   contents: read
