@@ -49,7 +49,7 @@ jobs:
       - name: Verify redistribution notices
         run: |
           cargo about generate -o /tmp/mailscalpel-notices.md about.hbs
-          cmp THIRD_PARTY_NOTICES.md /tmp/mailscalpel-notices.md
+          python scripts/check_notices.py THIRD_PARTY_NOTICES.md /tmp/mailscalpel-notices.md
 
   package:
     needs: [validate, dependency_review]

@@ -2,8 +2,6 @@
 name: Build MailScalpel unsigned artifacts
 on:
   workflow_dispatch:
-  push:
-    branches: [main] # Temporary P0.0 verification trigger; remove after fresh artifacts pass.
 
 permissions:
   contents: read
