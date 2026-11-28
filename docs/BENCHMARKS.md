@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # P0.0 Linux footprint baseline
 
+Historical measurements below predate the final MailScalpel package and executable names. Their values and linked CI run are preserved as originally observed; use fresh named artifacts for release decisions.
+
 Maintainer-observed results on an Arch-based Linux desktop. The CPU, RSS and size figures below were reported as observations, not collected by the new CI footprint script. CPU model, RAM, kernel, graphics driver versions, display server, measurement command, sample duration, exact compiler revision and exact byte counts were not recorded. The reported MB unit was not defined as decimal MB or MiB.
 
 | Observation | Original GUI release build | Earlier compact GUI build |

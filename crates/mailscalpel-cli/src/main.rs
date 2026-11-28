@@ -10,7 +10,7 @@ fn main() {
     Cli::parse();
     println!(
         "{}: {}",
-        mailbox_core::APP_NAME,
-        mailbox_core::STARTUP_STATUS
+        mailscalpel_core::APP_NAME,
+        mailscalpel_core::STARTUP_STATUS
     );
 }

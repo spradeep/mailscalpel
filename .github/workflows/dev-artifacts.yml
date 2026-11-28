@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: MPL-2.0
+name: MailScalpel compact development artifacts
+on:
+  workflow_run:
+    workflows: [Validate]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+concurrency:
+  group: dev-artifacts-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+
+jobs:
+  compact:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Linux window dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev libx11-dev
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - run: rustup default 1.100.1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-dev-${{ runner.os }}-${{ runner.arch }}-1.100.1-${{ hashFiles('**/Cargo.lock') }}
+      - run: cargo build --workspace --profile compact --locked
+      - run: python scripts/package.py --profile compact --version dev
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mailscalpel-dev-${{ runner.os }}-${{ runner.arch }}-compact
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14

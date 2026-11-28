@@ -1,26 +1,40 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
-# Mailbox Toolkit
+# MailScalpel
 
-P0.0 desktop and command-line scaffold for a read-only mailbox toolbox. The name is provisional. This build does not connect to mail servers, inspect mail, save credentials, or modify mailboxes.
+MailScalpel is currently a **disconnected, read-only technical prototype**. It opens a small desktop window and offers CLI help; it cannot connect to a mailbox, inspect messages, save credentials, or change server state. It is not a production mail tool.
 
-## Run locally
+## Download and launch
 
-Install the pinned Rust toolchain with [rustup](https://rustup.rs/) and use a desktop with a supported graphics stack. From the repository root:
+The latest successful [compact development artifacts](https://github.com/spradeep/mailscalpel/actions/workflows/dev-artifacts.yml) contain builds for Linux x86_64, Windows x86_64, and macOS ARM64. Open a workflow run, download the artifact for your OS, and extract GitHub's outer ZIP. It contains a MailScalpel product ZIP, its `.sha256` checksum, and a JSON footprint report. Extract the product ZIP after verifying its checksum. The [manual artifact workflow](https://github.com/spradeep/mailscalpel/actions/workflows/artifacts.yml) also builds both standard and compact profiles.
+
+| OS | GUI | CLI help |
+| --- | --- | --- |
+| Linux | `./mailscalpel` | `./mailscalpel-cli --help` |
+| Windows | `mailscalpel.exe` | `mailscalpel-cli.exe --help` |
+| macOS | `./mailscalpel` from Terminal | `./mailscalpel-cli --help` |
+
+On Linux or macOS, extract with a tool that preserves executable permissions. If an extractor drops them, run `chmod +x mailscalpel mailscalpel-cli`. The Linux build depends on a compatible system graphics stack and glibc; see [benchmarks](docs/BENCHMARKS.md) for the measured symbol requirement. Windows GUI release builds do not open an extra console window.
+
+The macOS artifact is an **unsigned, unnotarized command-line executable**, not a `.app` bundle. Gatekeeper may block it or show a warning. Review the downloaded archive and use your Mac's normal security controls if you choose to run it; signing, notarization and `.app` packaging are not part of P0.0. Physical Windows and macOS GUI launches have not yet been confirmed.
+
+The current artifacts are development downloads retained for 14 days. The first proposed pre-release is `v0.0.1-alpha.1`; it has not been tagged or published.
+
+## Build from source
+
+Install the pinned Rust toolchain using [rustup](https://rustup.rs/), then run from a normal Git checkout:
 
 ```text
-cargo run -p mailbox-cli -- --help
-cargo run -p mailbox-cli
-cargo run -p mailbox-gui
+cargo test --workspace --locked
+cargo build --workspace --release --locked
+cargo build --workspace --profile compact --locked
+cargo run -p mailscalpel-cli --locked -- --help
+cargo run -p mailscalpel-gui --locked
 ```
 
-`cargo build --workspace --release --locked` produces the two executables in `target/release/`. On Windows, executable names end in `.exe`. A GUI launch needs a desktop session; CI compilation alone cannot prove that it opens on a physical machine.
+The GUI executable is named `mailscalpel` (`mailscalpel.exe` on Windows); the CLI is `mailscalpel-cli`. Standard release uses thin LTO and compact uses fat LTO with one codegen unit. Both strip symbols. [Benchmarks](docs/BENCHMARKS.md) distinguish maintainer observations from exact CI file sizes; no distribution default has been selected.
 
-For the size-oriented build, run `cargo build --workspace --profile compact --locked`; its executables are in `target/compact/`. The standard release uses thin LTO, while compact uses fat LTO and one codegen unit. Both strip symbols. See [the P0 benchmark record](docs/BENCHMARKS.md) before choosing a distribution profile.
+## Project scope
 
-The manual **Build unsigned artifacts** workflow produces standard and compact downloads for each supported CI target. Each download includes a product ZIP, its SHA-256 checksum and a JSON footprint report. The profiles are being compared; no distribution default has been selected.
+Private sessions, portable data, and mail protocols are planned for later P0 milestones. No app-managed mail or credential files exist yet. Future private mode cannot prevent traces in OS swap, crash dumps, antivirus, filesystem metadata, external viewers, or server logs. Explicit exports will be user-owned.
 
-## P0 limits
-
-The GUI and CLI start disconnected. Private sessions and portable data are planned for later P0 milestones. No app-managed mail or credential files exist yet. Later private mode cannot prevent traces in OS swap, crash dumps, antivirus, filesystem metadata, external viewers, or server logs. Explicit exports will be user-owned.
-
-This project is licensed under MPL-2.0; see [LICENSE](LICENSE). Third-party dependencies retain their own licences.
+MailScalpel is licensed under MPL-2.0; see [LICENSE](LICENSE). Third-party dependencies retain their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

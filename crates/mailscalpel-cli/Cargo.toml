@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MPL-2.0
 [package]
-name = "mailbox-gui"
+name = "mailscalpel-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-eframe.workspace = true
-mailbox-core.workspace = true
+clap.workspace = true
+mailscalpel-core.workspace = true

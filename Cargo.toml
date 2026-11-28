@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 [workspace]
-members = ["crates/mailbox-core", "crates/mailbox-cli", "crates/mailbox-gui"]
+members = ["crates/mailscalpel-core", "crates/mailscalpel-cli", "crates/mailscalpel-gui"]
 resolver = "3"
 
 [workspace.package]
@@ -10,7 +10,7 @@ rust-version = "1.100.1"
 version = "0.0.1"
 
 [workspace.dependencies]
-mailbox-core = { path = "crates/mailbox-core" }
+mailscalpel-core = { path = "crates/mailscalpel-core" }
 clap = { version = "=4.6.10", features = ["derive"] }
 eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 

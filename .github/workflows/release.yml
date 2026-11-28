@@ -1,0 +1,111 @@
+# SPDX-License-Identifier: MPL-2.0
+name: MailScalpel release draft
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version label for a packaging dry run
+        required: true
+        default: v0.0.1-alpha.1
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux window dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev libx11-dev
+      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
+      - run: rustup default 1.100.1
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --all-features --locked
+      - run: python -m unittest discover -s scripts -p 'test_*.py'
+      - run: cargo build --workspace --release --locked
+      - run: cargo build --workspace --profile compact --locked
+
+  dependency_review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - run: rustup default 1.100.1
+      - run: cargo install cargo-deny --version 0.20.2 --locked
+      - run: cargo deny check advisories licenses sources
+      - run: cargo install cargo-about --version 0.9.3 --features cli --locked
+      - name: Verify redistribution notices
+        run: |
+          cargo about generate -o /tmp/mailscalpel-notices.md about.hbs
+          cmp THIRD_PARTY_NOTICES.md /tmp/mailscalpel-notices.md
+
+  package:
+    needs: [validate, dependency_review]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+        profile: [release, compact]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux window dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev libx11-dev
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - run: rustup default 1.100.1
+      - run: cargo build --workspace --profile ${{ matrix.profile }} --locked
+      - name: Package versioned build
+        shell: bash
+        run: python scripts/package.py --profile ${{ matrix.profile }} --version "$RELEASE_VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mailscalpel-release-${{ matrix.os }}-${{ runner.arch }}-${{ matrix.profile }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  draft_release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mailscalpel-release-*
+          merge-multiple: true
+          path: dist
+      - name: Verify six release packages
+        run: python scripts/verify_release.py --version "$RELEASE_VERSION"
+      - name: Create draft GitHub Release
+        shell: bash
+        run: |
+          flags=(--verify-tag --draft --title "MailScalpel $RELEASE_VERSION")
+          if [[ "$RELEASE_VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          if [[ "$RELEASE_VERSION" == "v0.0.1-alpha.1" ]]; then
+            flags+=(--notes-file packaging/v0.0.1-alpha.1.md)
+          else
+            flags+=(--generate-notes)
+          fi
+          gh release create "$RELEASE_VERSION" dist/* "${flags[@]}"

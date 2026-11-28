@@ -1,6 +1,6 @@
-# Mailbox Toolkit — Codex project specification and P0 implementation plan
+# MailScalpel — Codex project specification and P0 implementation plan
 
-**Status:** Initial engineering specification | **Working name:** `mailbox-toolkit` (not a final product name) | **Licence:** MPL-2.0 | **Scope of first implementation:** P0 only
+**Status:** Initial engineering specification | **Official name:** MailScalpel (`mailscalpel`) | **Licence:** MPL-2.0 | **Scope of first implementation:** P0 only
 
 This document is intended to be placed at the repository root as `AGENTS.md` so Codex can use it as persistent repository guidance. It is both a product specification and a bounded implementation plan. The product owner is an experienced programmer but relatively new to Rust. Optimize for readability, incremental delivery, reproducibility and maintainability rather than clever Rust abstractions.
 
@@ -17,7 +17,7 @@ Build a lightweight, open-source POP3/IMAP mailbox inspection, analysis, mainten
 - Password/app-password authentication initially; OAuth architecture and development-only implementation, hidden from public release until ready. No public OAuth client credentials committed.
 - Per-message actions eventually include download individual attachments, download all attachments, and download selected/all attachments and strip them from the remote message safely (IMAP only).
 - Read-only lock, default on, enforced by the core.
-- MPL-2.0 licensing; name deferred.
+- MPL-2.0 licensing; MailScalpel is the final product name. The GUI executable is `mailscalpel` and the CLI executable is `mailscalpel-cli`.
 - Rust + egui is the preferred candidate, not yet proven. P0 tests the choice before committing to full implementation.
 
 ## 2. Instructions for Codex and contributors
@@ -70,7 +70,7 @@ GUI (egui/eframe)       CLI (clap)
 ```
 
 ```text
-mailbox-toolkit/
+mailscalpel/
   AGENTS.md
   README.md
   LICENSE
@@ -83,7 +83,7 @@ mailbox-toolkit/
   .gitattributes
   deny.toml
   crates/
-    mailbox-core/
+    mailscalpel-core/
       Cargo.toml
       src/
         lib.rs
@@ -99,8 +99,8 @@ mailbox-toolkit/
         storage.rs
         privacy.rs
       tests/
-    mailbox-cli/{Cargo.toml,src/main.rs}
-    mailbox-gui/{Cargo.toml,src/main.rs}
+    mailscalpel-cli/{Cargo.toml,src/main.rs}
+    mailscalpel-gui/{Cargo.toml,src/main.rs}
   tests/fixtures/       # synthetic EML and protocol transcripts
   scripts/              # only if cross-platform helper is justified
   packaging/           # later packaging; P0 simple archives
@@ -114,6 +114,8 @@ mailbox-toolkit/
 ```
 
 This is a target layout, not a requirement to create empty files. Add modules only when useful. Workspace `resolver` and edition must match pinned compiler. Keep public API documentation short and accurate. Use workspace shared dependencies where appropriate; avoid re-exporting library-specific protocol types into GUI or CLI.
+
+The GUI package is `mailscalpel-gui` but its binary target is `mailscalpel`; the CLI package and binary are both `mailscalpel-cli`.
 
 ### Dependency candidates (not version pins)
 
@@ -189,11 +191,11 @@ GUI: classic split pane, account/folder list left, virtual message grid top/righ
 CLI minimal examples (names illustrative):
 
 ```sh
-mailbox-cli --help
-mailbox-cli demo --count 100000
-mailbox-cli inspect --protocol imap --host localhost --port 993 --username demo
-mailbox-cli inspect --protocol pop3 --host localhost --port 995 --username demo
-mailbox-cli benchmark --fixture synthetic
+mailscalpel-cli --help
+mailscalpel-cli demo --count 100000
+mailscalpel-cli inspect --protocol imap --host localhost --port 993 --username demo
+mailscalpel-cli inspect --protocol pop3 --host localhost --port 995 --username demo
+mailscalpel-cli benchmark --fixture synthetic
 ```
 
 Prompt securely for password; noninteractive CI uses synthetic mock credentials only. No raw credential echo. `--json` output optional for P0 summaries; use decimal strings for Gmail u64 IDs. Document exit codes. CLI and GUI must call same core, not duplicate parsing/policy. Text preview: prefer text/plain, else HTML-to-text; decode declared charset with safe fallback, preserve Unicode, omit scripts/images and never fetch links/remote assets. Bound preview bytes, nesting, parts and decoding work. Strip unsafe control sequences from terminal/UI text (retain intended line breaks); raw source export explicitly separate. Render truncation notice.
@@ -224,20 +226,20 @@ cargo build --workspace --release --locked
 
 Use explicit feature matrix if all-features combines mutually exclusive backends. Ensure OAuth disabled by default and test developer feature separately. Add cargo-deny licence/advisory checks in dedicated Linux job; decide policy for each resolved dependency, not blanket ignore. A scheduled security scan is optional later. Integration tests with local mock server on all OSes; Dovecot container integration on Linux only initially. GUI compile on all, headless synthetic core benchmarks/tests; Linux GUI smoke may use virtual display, but real desktop launch is manual where CI cannot support it. No real mail credentials in CI. Tests should not require public network except dependency retrieval.
 
-### Artifact workflow (`.github/workflows/artifacts.yml`)
+### Distribution workflows
 
-Run on workflow_dispatch and optionally tags `v*`; reuse validation or require all checks before packaging. For P0 use unsigned CI artifacts, not public releases. Produce named archives per OS/architecture containing CLI, GUI executable, licence, README/quickstart, third-party notices when available and build metadata (commit, toolchain, target). Portable marker may be bundled in portable ZIP. Generate SHA-256 checksums; use cross-platform Python stdlib or platform-specific commands. Upload via GitHub Actions artifacts with retention (e.g. 14 days) and explicit missing-file failure. Never include local configs, secrets or test mails in artifacts. Linux x86_64, Windows x86_64, macOS native supported architecture first; additional ARM64, Intel macOS, universal2, AppImage and signing/notarization later, based on actual runner availability. Do not advertise unsupported targets. macOS .app bundling can be deferred in P0 if raw executable is clearly documented. Signing/notarization and SmartScreen/Gatekeeper UX are later blockers for broad distribution. Avoid release publishing permissions until owner explicitly enables release automation.
+Manual artifacts build both standard and compact profiles. Successful main-branch validation automatically builds compact development artifacts from the validated commit. A `v*` tag triggers the release workflow, which validates and packages both profiles, then creates a **draft** GitHub Release with job-scoped `contents: write`; do not push a release tag or publish the draft without owner approval. Produce named archives per OS/architecture containing CLI, GUI executable, licence, README, complete third-party notices and build metadata (commit, toolchain, target). Generate SHA-256 checksums and footprint JSON, upload CI artifacts with 14-day retention and explicit missing-file failure. Never include local configs, secrets or test mails. Linux x86_64, Windows x86_64 and macOS ARM64 are the first native targets. Do not advertise unsupported targets. macOS `.app` bundling, signing and notarization remain later work; document the unsigned executable limitation.
 
 ### Developer workflow
 
 ```sh
 git clone <repository-url>
-cd mailbox-toolkit
+cd mailscalpel
 rustup show
 cargo build --locked
 cargo test --workspace --locked
 cargo fmt --all -- --check
-cargo run -p mailbox-gui -- --demo
+cargo run -p mailscalpel-gui
 ```
 
 Use actual commands after scaffold exists. Explain `cargo`, workspace, crates, features, lockfile and rustup in CONTRIBUTING.md; installation links official, not curl-to-shell instructions by default. Use branch per milestone, push from any device, review CI status and artifact downloads, fix failures before merging. Suggested branch protection: PR, required checks, no force pushes; owner configures it, Codex does not silently change it. If local toolchain unavailable, document CI as validation route; do not fabricate results. GitHub Actions matrix validates compilation, not physical portability.
@@ -281,18 +283,18 @@ Use MPL-2.0 for project-owned source. Put unmodified official licence text in LI
 
 ## 14. Open decisions and risks
 
-- Rust/egui final selection depends on P0 benchmarks and maintainability. If failure, compare Go/Gio or alternate Rust GUI with same workload before switching. No benchmark data exists yet.
+- Continue Rust/egui through P0. Preliminary P0.0 footprint data exists in `docs/BENCHMARKS.md`; controlled workload and memory comparisons remain for P0.7.
 - IMAP adapter selection, truly bounded literal/attachment streaming and Gmail extension exposure need technical spikes.
-- Exact toolchain/crate versions, runner labels and OS dependency packages intentionally unpinned in this document; implementation must verify and pin them.
-- Standard/portable persistent vault format, OAuth registration, application name, minimum OS support, final packaging/signing and public distribution are deferred.
+- Exact toolchain and direct dependency versions are pinned in manifests and `Cargo.lock`; recheck runner labels and OS packages when changing CI.
+- Standard/portable persistent vault format, OAuth registration, minimum OS support, final packaging/signing and public distribution are deferred.
 - Private mode guarantees only app-controlled behavior, not forensic erasure or OS/network anonymity.
 - Gmail real account tests require eligible app password and explicit manual consent; CI synthetic tests do not prove real provider behavior.
 - GUI toolkit platform dependencies limit universal USB portability; portable means no application installer and no required admin access on supported compatible systems, not every OS version.
-- No remote repository URL, existing repository contents, credentials or actual runner access supplied. Do not invent them. CI workflows can be created but execution must be independently verified.
+- GitHub repository: `spradeep/mailscalpel`. Verify actual CI and artifact results rather than inferring success from workflow files.
 
-## 15. First prompt to give Codex
+## 15. Current P0.0 finalisation boundary
 
-> Read AGENTS.md in full. Implement P0.0 only. Inspect the existing repository and git status first. If empty, scaffold the three-crate Rust workspace with minimal shared core, CLI and egui GUI, MPL-2.0 licence and contributor documentation. Verify current stable toolchain and dependency APIs; pin toolchain and commit-ready lockfile. Create cross-platform GitHub Actions validation and artifact workflows with least privileges and native runners, no real secrets, and document how I can download artifacts and work from different OSes. Run all available local checks, report exact results and any unverified CI steps. Update docs/STATUS.md and document decisions. Explain the Rust structure and commands for an experienced programmer new to Rust. Do not implement mail networking, OAuth, destructive operations or later milestones yet. Do not push or publish without permission.
+MailScalpel's P0.0 identity and distribution workflows are being finalised. Prepare `v0.0.1-alpha.1` but do not push the tag or publish a release without explicit owner approval. Keep the prototype disconnected and read-only. Do not start P0.1 or mail networking as part of distribution finalisation.
 
 ### Definition of done for every Codex task
 
