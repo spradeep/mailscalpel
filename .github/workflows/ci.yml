@@ -56,7 +56,7 @@ jobs:
       - name: Compact footprint
         run: python scripts/package.py --profile compact
       - name: CLI smoke
-        run: cargo run -p mailbox-cli --locked -- --help
+        run: cargo run -p mailscalpel-cli --locked -- --help
 
   dependency_review:
     runs-on: ubuntu-24.04
@@ -73,3 +73,8 @@ jobs:
           key: cargo-deny-${{ runner.os }}-${{ runner.arch }}-1.100.1-${{ hashFiles('**/Cargo.lock') }}
       - run: cargo install cargo-deny --version 0.20.2 --locked
       - run: cargo deny check advisories licenses sources
+      - run: cargo install cargo-about --version 0.9.3 --features cli --locked
+      - name: Verify redistribution notices
+        run: |
+          cargo about generate -o /tmp/mailscalpel-notices.md about.hbs
+          python scripts/check_notices.py THIRD_PARTY_NOTICES.md /tmp/mailscalpel-notices.md

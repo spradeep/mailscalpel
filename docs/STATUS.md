@@ -1,20 +1,22 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Status — 2026-11-29
 
-## Completed milestone: P0.0 distribution baseline
+## P0.0 finalization
 
-The three-crate workspace, shared core startup identity, clap CLI, disconnected egui GUI, MPL-2.0 licence, pinned Rust 1.100.1 toolchain, `Cargo.lock`, native CI, two stripped release profiles, and unsigned artifact workflow are in place. No mail networking, persistence, or remote mutation exists. No public release was published.
+MailScalpel is the final product name. The three crates are `mailscalpel-core`, `mailscalpel-gui`, and `mailscalpel-cli`; the binaries are `mailscalpel` and `mailscalpel-cli`. The shared core identity, clap CLI, disconnected egui GUI, MPL-2.0 licence, pinned Rust 1.100.1 toolchain, `Cargo.lock`, native CI, and two stripped release profiles remain in place. No mail networking, persistence, or remote mutation exists. No release tag or public release was created.
 
 The maintainer launched the original and earlier compact GUIs on an Arch-based Linux desktop, including standalone execution outside the source repository. The original unstripped GUI was approximately 11 MB; stripping reduced it to approximately 8.0 MB. Original RSS was 83,744 KiB versus 81,528 KiB for compact; CPU observations were 0.7% versus 0.4%. Direct libraries observed were `libgcc_s`, `libm`, and `libc`, with the system loader and vDSO present. Runtime graphics libraries included Mesa, Gallium, LLVM, EGL, Wayland, X11, DRM, and xkbcommon. No embedded browser runtime was observed. The `xkbcommon` `en_IN` warning may reflect the host environment; no locale override was added. RSS includes shared mappings and is not solely application-owned memory. PSS and private memory were not measured. Hardware, measurement method, exact original build flags, sample duration and exact MB unit were not recorded. See [BENCHMARKS.md](BENCHMARKS.md).
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Local formatting, metadata, footprint tests | PASS | `cargo fmt --all -- --check`; `cargo metadata --locked --offline --format-version 1 --no-deps`; `python -m unittest discover -s scripts -p 'test_*.py'` (2 passed); workflow YAML and Python syntax parsed. |
+| Local formatting, metadata, packaging and notice tests | PASS | `cargo fmt --all -- --check`; `cargo metadata --locked --offline --format-version 1 --no-deps`; `python -m unittest discover -s scripts -p 'test_*.py'` (6 passed). |
 | Local dependency builds | NOT RUN | Local Rust is 1.100.0 without rustup; crates.io DNS fails and eframe is not cached. Earlier locked workspace tests, Clippy and release build stopped at dependency resolution. |
-| Native validation and security | PASS | [Validation run](https://github.com/spradeep/mailscalpel/actions/runs/46176585249): Ubuntu 24.04 x64, Windows 2025 x64, macOS 15 arm64 passed formatting, Clippy, workspace and all-feature tests, both profile builds, CLI smoke check, footprint parser tests, and `cargo deny` advisory/licence/source checks. |
-| Profile artifacts and reports | PASS | [Artifact run](https://github.com/spradeep/mailscalpel/actions/runs/46176585209): six jobs passed for two profiles × three OSes. Each uploaded artifact includes a product ZIP, SHA-256 checksum and JSON footprint report; package script checked members and ZIP CRC. Artifacts expire after 14 days. |
+| Native validation and security after rename | PASS | [Validation run](https://github.com/spradeep/mailscalpel/actions/runs/46187222535), commit `354c199`: Ubuntu 24.04 x64, Windows 2025 x64 and macOS 15 ARM64 passed formatting, Clippy, workspace and all-feature tests, standard and compact builds, footprint/package checks and CLI smoke. The separate Linux job passed `cargo deny` advisories/licences/sources and verified all 55 complete cargo-about licence sections. |
+| Profile artifacts and reports after rename | PASS | [Artifact run](https://github.com/spradeep/mailscalpel/actions/runs/46179702013) on commit `64d6b96`: six jobs passed for two profiles × three OSes. All six downloadable artifact names begin `mailscalpel-` and include OS, architecture and profile. Product ZIPs contain the final binary names, complete notices, SHA-256 checksum and JSON footprint report; package script checked ZIP members, CRC and executable permissions on Linux/macOS. Artifacts expire after 14 days. |
+| Automatic compact development artifacts | PASS | [Development artifact run](https://github.com/spradeep/mailscalpel/actions/runs/46187541823), commit `354c199`: Linux x64, Windows x64 and macOS ARM64 compact packages uploaded after successful main-branch validation. The workflow checks out the exact validated SHA. |
+| Versioned release workflow | DRY RUN PASS | [Branch-only dry run](https://github.com/spradeep/mailscalpel/actions/runs/46187618442), commit `5086608`, passed native validation, dependency/licence review, all six `v0.0.1-alpha.1` package jobs and the aggregate checksum/content verifier. The draft-release job was skipped, as intended for a branch run. The temporary branch trigger was removed afterward. Final workflow retains manual dispatch and `v*` tag triggers; the tag path and actual GitHub Release creation remain NOT RUN pending owner approval. |
 | CI footprint | PASS | Exact GUI, CLI and product ZIP bytes are in [BENCHMARKS.md](BENCHMARKS.md), JSON reports and job summaries. Target architecture, toolchain, profile and commit are recorded; Linux reports direct `DT_NEEDED` libraries and maximum required `GLIBC_` symbol version. macOS reports `otool -L` dependencies. Windows `dumpbin` was unavailable on PATH, recorded as unknown. |
-| Physical desktop launches | PARTIAL | Arch-based Linux confirmed by maintainer; Windows and macOS launches not yet observed. |
+| Physical desktop launches | PARTIAL | The maintainer launched earlier Arch-based Linux builds; the final named artifacts have not been physically launched on Linux, Windows or macOS in this iteration. |
 | Controlled runtime benchmark | NOT RUN | CI did not measure CPU, startup time, RSS, PSS or private memory. No standard-versus-compact runtime comparison or default distribution profile selection has been made. |
 
 Standard release is performance-oriented with opt-level 3, stripped symbols and thin LTO. Compact is size-oriented with opt-level `z`, stripped symbols, fat LTO and one codegen unit. Both were benchmarked for binary and archive size; no UPX was used. The earlier maintainer observations predate these exact profiles, so they are not a controlled comparison of the new builds.
@@ -23,7 +25,7 @@ Standard release is performance-oriented with opt-level 3, stripped symbols and 
 
 | Gate | Status | Evidence or next step |
 | --- | --- | --- |
-| G1 Build | PASS | Locked native CI, six downloadable profile artifacts and Linux physical GUI launch. Windows/macOS physical launches remain manual checks. |
+| G1 Build | PASS | Locked native CI, six downloadable final-name profile artifacts, automatic compact artifacts and an earlier Linux physical GUI launch. Final-name physical launches remain manual checks. |
 | G2 IMAP | NOT RUN | P0.2. |
 | G3 POP3 | NOT RUN | P0.3. |
 | G4 Gmail | NOT RUN | P0.4. |
@@ -35,6 +37,6 @@ Standard release is performance-oriented with opt-level 3, stripped symbols and 
 
 ## Next task and outstanding decisions
 
-P0.1 is next: models, errors, read-only policy, session/path model and mock fixtures, with no real connection. Continue the Rust + egui architecture. Choose a default distribution profile only after controlled runtime measurements, including PSS and private memory when available. Protocol adapters, OAuth and persistent storage remain unselected. Prepare complete third-party redistribution notices before a public release.
+P0.1 is next after P0.0 finalization: models, errors, read-only policy, session/path model and mock fixtures, with no real connection. Continue the Rust + egui architecture. Choose a default distribution profile only after controlled runtime measurements, including PSS and private memory when available. Protocol adapters, OAuth and persistent storage remain unselected. `THIRD_PARTY_NOTICES.md` now contains cargo-about generated licence texts for the selected platform targets; CI checks its contents against a fresh generation.
 
-The current workspace has an empty read-only `.git` mount. Git metadata lives in `.git-local/.git`; `git -C .git-local status` works, while plain `git status` does not. Shell Git cannot consistently resolve `github.com`, so GitHub integration commits have different history from the local workaround. Re-clone into a normal directory for conventional Git use. No real mailbox or credentials were used.
+The current workspace has an empty read-only `.git` mount. Git metadata lives in `.git-local/.git`; `git -C .git-local status` works, while plain `git status` does not. Shell Git cannot consistently resolve `github.com`, so GitHub integration commits have different history from the local workaround. Re-clone into a normal directory for conventional Git use. No real mailbox or credentials were used. Actions are currently referenced by major tags (`@v4`), rather than immutable SHAs; reviewing and pinning action commits is a remaining workflow-hardening decision.

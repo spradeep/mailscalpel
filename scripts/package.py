@@ -7,6 +7,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 from hashlib import sha256
 from pathlib import Path
@@ -83,7 +84,10 @@ def file_sha256(path: Path) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=("release", "compact"), required=True)
+    parser.add_argument("--version", default="dev", help="Archive version label, such as v0.0.1-alpha.1")
     args = parser.parse_args()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.version):
+        parser.error("--version must be a simple filename-safe label")
 
     root = Path(__file__).resolve().parents[1]
     rustc_details = command("rustc", "-vV")
@@ -91,14 +95,14 @@ def main() -> None:
     toolchain = rustc_details.splitlines()[0]
     commit = command("git", "rev-parse", "HEAD")
     profile_name = "standard" if args.profile == "release" else "compact"
-    archive_name = f"mailbox-toolkit-p0.0-{target}-{profile_name}.zip"
+    archive_name = f"mailscalpel-{args.version}-{target}-{profile_name}.zip"
     dist = root / "dist"
     dist.mkdir(exist_ok=True)
     archive = dist / archive_name
     suffix = ".exe" if os.name == "nt" else ""
     binaries = {
         name: root / "target" / args.profile / f"{name}{suffix}"
-        for name in ("mailbox-cli", "mailbox-gui")
+        for name in ("mailscalpel-cli", "mailscalpel")
     }
     files = [
         *binaries.values(),
@@ -111,6 +115,8 @@ def main() -> None:
             raise SystemExit(f"Missing package input: {file}")
 
     metadata = (
+        f"product=MailScalpel\n"
+        f"version={args.version}\n"
         f"commit={commit}\n"
         f"toolchain={toolchain}\n"
         f"target={target}\n"
@@ -129,6 +135,11 @@ def main() -> None:
         bad_member = bundle.testzip()
         if bad_member is not None:
             raise SystemExit(f"Corrupt archive member: {bad_member}")
+        if os.name != "nt":
+            for binary in binaries.values():
+                mode = bundle.getinfo(binary.name).external_attr >> 16
+                if not mode & stat.S_IXUSR:
+                    raise SystemExit(f"Archive lost executable permission: {binary.name}")
 
     digest = file_sha256(archive)
     (dist / f"{archive_name}.sha256").write_text(f"{digest}  {archive_name}\n")
@@ -156,6 +167,8 @@ def main() -> None:
 
     report = {
         "schema_version": 1,
+        "product": "MailScalpel",
+        "version": args.version,
         "commit_sha": commit,
         "rust_toolchain": toolchain,
         "target_triple": target,
@@ -177,7 +190,7 @@ def main() -> None:
             "note": "Not measured by this CI packaging job",
         },
     }
-    report_name = f"footprint-{target}-{profile_name}.json"
+    report_name = f"footprint-{args.version}-{target}-{profile_name}.json"
     (dist / report_name).write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
 
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")

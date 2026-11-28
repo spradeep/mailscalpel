@@ -4,7 +4,7 @@
 //! Mailbox models, safety policy, and protocol adapters begin in later milestones.
 
 /// Working product name shown by both frontends.
-pub const APP_NAME: &str = "Mailbox Toolkit";
+pub const APP_NAME: &str = "MailScalpel";
 
 /// A status line shared by the CLI and GUI.
 pub const STARTUP_STATUS: &str = "P0.0 prototype — disconnected; no mailbox access";
