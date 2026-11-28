@@ -2,7 +2,6 @@
 name: MailScalpel release draft
 on:
   push:
-    branches: [main] # Temporary P0.0 packaging dry run; remove after verification.
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -62,7 +61,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
-      RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_type == 'tag' && github.ref_name || 'v0.0.1-alpha.1' }}
+      RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
       - name: Linux window dependencies
@@ -85,7 +84,7 @@ jobs:
     needs: package
     runs-on: ubuntu-24.04
     env:
-      RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_type == 'tag' && github.ref_name || 'v0.0.1-alpha.1' }}
+      RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
