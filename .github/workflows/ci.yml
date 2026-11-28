@@ -25,7 +25,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev libx11-dev
       - name: Install pinned Rust
-        run: rustup toolchain install 1.100.1 --profile minimal --component clippy rustfmt
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
       - name: Select pinned Rust
         run: rustup default 1.100.1
       - name: Record runner target
