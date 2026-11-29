@@ -949,6 +949,8 @@ mod tests {
         Malformed,
         Disconnect,
         Stall,
+        NoStartTls,
+        ChangedValidity,
     }
 
     struct Fixture {
@@ -994,13 +996,16 @@ mod tests {
                     let verb = command.split_whitespace().next().unwrap_or("");
                     recorded.push(verb.to_string());
                     if verb == "CAPABILITY" {
+                        let extensions = if matches!(behaviour, Behaviour::NoStartTls) {
+                            "IMAP4rev1"
+                        } else {
+                            "IMAP4rev1 STARTTLS"
+                        };
                         let _ = reader
                             .get_mut()
                             .write_all(
-                                format!(
-                                    "* CAPABILITY IMAP4rev1 STARTTLS\r\n{tag} OK capability\r\n"
-                                )
-                                .as_bytes(),
+                                format!("* CAPABILITY {extensions}\r\n{tag} OK capability\r\n")
+                                    .as_bytes(),
                             )
                             .await;
                     } else if verb == "STARTTLS" {
@@ -1037,6 +1042,7 @@ mod tests {
         recorded: &mut Vec<String>,
     ) {
         let mut reader = BufReader::new(stream);
+        let mut examinations = 0;
         loop {
             let mut line = String::new();
             if reader.read_line(&mut line).await.unwrap_or(0) == 0 {
@@ -1069,9 +1075,18 @@ mod tests {
                 "LIST" => {
                     format!("* LIST (\\HasNoChildren \\Inbox) \"/\" \"INBOX\"\r\n{tag} OK list\r\n")
                 }
-                "EXAMINE" => format!(
-                    "* FLAGS (\\Seen)\r\n* 1 EXISTS\r\n* OK [UIDVALIDITY 77] valid\r\n{tag} OK [READ-ONLY] examined\r\n"
-                ),
+                "EXAMINE" => {
+                    examinations += 1;
+                    let validity =
+                        if matches!(behaviour, Behaviour::ChangedValidity) && examinations > 1 {
+                            78
+                        } else {
+                            77
+                        };
+                    format!(
+                        "* FLAGS (\\Seen)\r\n* 1 EXISTS\r\n* OK [UIDVALIDITY {validity}] valid\r\n{tag} OK [READ-ONLY] examined\r\n"
+                    )
+                }
                 "UID" if command.starts_with("UID SEARCH") => {
                     format!("* SEARCH 42\r\n{tag} OK search\r\n")
                 }
@@ -1264,6 +1279,40 @@ mod tests {
         .err()
         .unwrap();
         assert_eq!(err, error("TLS", ProtocolError::TlsValidationFailed));
+    }
+
+    #[tokio::test]
+    async fn starttls_unavailable_never_sends_login() {
+        let fixture = spawn_fixture(Behaviour::NoStartTls, true).await;
+        let err = ImapEngine::connect(
+            account(fixture.port),
+            credential(),
+            TlsMode::StartTls,
+            ImapLimits::default(),
+            &CancellationToken::new(),
+            std::slice::from_ref(&fixture.root),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(err, rejected("STARTTLS unavailable"));
+        let commands = fixture.commands.await.unwrap();
+        assert_eq!(commands, vec!["CAPABILITY"]);
+    }
+
+    #[tokio::test]
+    async fn uidvalidity_change_invalidates_the_connection() {
+        let fixture = spawn_fixture(Behaviour::ChangedValidity, false).await;
+        let mut engine = open(&fixture, false).await;
+        let locator = examined(&mut engine).await;
+        let err = engine
+            .examine(locator.mailbox.clone(), &CancellationToken::new())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(err, CoreError::InvalidIdentity("UIDVALIDITY changed"));
+        assert!(engine.session.is_none());
+        assert!(engine.checked_locator(&locator).is_err());
     }
 
     #[tokio::test]
