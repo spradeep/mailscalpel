@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
-# P0.1 core architecture
+# Core architecture through P0.2
 
-The workspace still has three crates. `mailscalpel-core` owns account-scoped identities, capabilities, errors, session paths and the read-only operation gate. The CLI and egui GUI depend on it but still start disconnected. No real protocol adapter, credential store or network job exists.
+The workspace still has three crates. `mailscalpel-core` owns account-scoped identities, capabilities, errors, session paths and the read-only operation gate. The egui GUI remains disconnected; the CLI now has an explicitly invoked IMAP diagnostic path. No credential store or background network job exists.
 
 | Core module | Boundary established in P0.1 |
 | --- | --- |
@@ -17,3 +17,11 @@ The workspace still has three crates. `mailscalpel-core` owns account-scoped ide
 In Rust, `AccountId`, `MailboxId` and locator structs are distinct types, so a POP3 message number cannot accidentally be used as an IMAP UID. `NonZeroU32` and `NonZeroU64` make zero invalid for UIDs and session-local numbers at the type level. `Option<T>` represents absent or unknown metadata; `Result<T, CoreError>` forces callers to handle invalid identities, paths and safety refusals. `&mut` in the adapter trait lends temporary exclusive access to a mock's operation record without copying the whole source. `MailboxSource` is a trait only at the protocol boundary; the rest uses concrete structs and enums. There are no explicit lifetimes, async channels or cancellation machinery yet.
 
 The `Secret` wrapper clears its owned byte vector on drop as a best effort and never prints the bytes through `Debug`. Rust and the operating system cannot guarantee that copies, swap or crash dumps contain no trace. No credential is written to disk in P0.1.
+
+## P0.2 IMAP path
+
+`imap::ImapEngine` is a concrete async adapter around `async-imap`. It receives an `AccountConfig`, a short-lived `Credential` and an immutable `ReadOnlyPolicy`. Its public methods use fixed IMAP read operations; the library's raw-command and mutation methods are private to the adapter. The transport uses verified Rustls TLS. STARTTLS starts with a plaintext greeting and CAPABILITY exchange, requires an advertised STARTTLS command, upgrades the same socket, then repeats CAPABILITY before LOGIN. A failed upgrade closes the connection. `EXAMINE` is the only mailbox-open command. UIDVALIDITY is stored with the selected folder and every message locator; a changed value invalidates earlier locators. Folder attributes are returned from LIST without hard-coded English names.
+
+Each command has a deadline and a cumulative response-byte limit. The transport also checks announced IMAP literal sizes before passing data to the upstream parser; this matters because that parser may reserve memory for the announced length. An error, timeout or cancellation discards the connection so a partially parsed response cannot contaminate the next command. Raw EML and MIME-part section reads request fixed 64 KiB `BODY.PEEK` ranges and await the caller's write before requesting another range. MIME-part output is still transfer-encoded; the MIME decoding layer is future work. The current `UID SEARCH ALL` step holds a bounded set of UIDs and can reject very large folders; metadata FETCH itself requests at most 100 chosen UIDs. See [ADR 0004](adr/0004-p02-imap-adapter.md).
+
+In Rust, `async fn` returns a future that does work when a Tokio runtime polls it. `.await` yields while the socket or destination is waiting, instead of blocking a thread. `&mut self` means one operation has exclusive access to an IMAP connection at a time, which also fits IMAP's ordered command stream. The adapter temporarily takes ownership of its session during a command and only puts it back after success; dropping it closes a connection left in an ambiguous state. The sink is borrowed as `&mut W`, so MailScalpel writes into a caller-owned destination without owning or deleting that destination. `AsyncWrite::write_all` provides backpressure: the next network chunk is not requested until the current chunk is accepted. `CancellationToken` is checked at command and sink waits; cancelling abandons the connection rather than pretending a partial export completed.

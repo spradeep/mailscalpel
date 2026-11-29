@@ -148,10 +148,52 @@ impl AsyncWrite for Transport {
     }
 }
 
-// A malicious or broken server cannot cause the parser to accumulate an unlimited literal.
+// The upstream parser may reserve based on an announced literal length before reading it.
+// This small framing check rejects oversized announcements before forwarding bytes to it.
+#[derive(Default)]
+struct LiteralGuard {
+    tail: Vec<u8>,
+    payload_remaining: usize,
+}
+impl LiteralGuard {
+    fn check(&mut self, bytes: &[u8], allowed_literal: usize) -> io::Result<()> {
+        for &byte in bytes {
+            if self.payload_remaining != 0 {
+                self.payload_remaining -= 1;
+                continue;
+            }
+            self.tail.push(byte);
+            if self.tail.len() > 64 {
+                self.tail.remove(0);
+            }
+            if byte != b'\n' {
+                continue;
+            }
+            if self.tail.ends_with(b"}\r\n") {
+                let before_close = &self.tail[..self.tail.len() - 3];
+                if let Some(open) = before_close.iter().rposition(|&part| part == b'{') {
+                    let digits = &before_close[open + 1..];
+                    let length = std::str::from_utf8(digits)
+                        .ok()
+                        .and_then(|n| n.parse::<usize>().ok());
+                    match length {
+                        Some(length) if length <= allowed_literal => {
+                            self.payload_remaining = length
+                        }
+                        _ => return Err(io::Error::other("IMAP literal limit")),
+                    }
+                }
+            }
+            self.tail.clear();
+        }
+        Ok(())
+    }
+}
+
 struct BudgetedIo {
     inner: Transport,
     remaining: Arc<AtomicUsize>,
+    literal_guard: LiteralGuard,
 }
 impl fmt::Debug for BudgetedIo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -181,6 +223,12 @@ impl AsyncRead for BudgetedIo {
         match Pin::new(&mut this.inner).poll_read(cx, &mut limited) {
             Poll::Ready(Ok(())) => {
                 let read = limited.filled().len();
+                if let Err(err) = this
+                    .literal_guard
+                    .check(&scratch[..read], this.remaining.load(Ordering::Relaxed))
+                {
+                    return Poll::Ready(Err(err));
+                }
                 this.remaining.fetch_sub(read, Ordering::Relaxed);
                 output.put_slice(&scratch[..read]);
                 Poll::Ready(Ok(()))
@@ -278,6 +326,7 @@ impl ImapEngine {
             let mut client = Client::new(BudgetedIo {
                 inner: stream,
                 remaining: budget.clone(),
+                literal_guard: LiteralGuard::default(),
             });
             client
                 .read_response()
@@ -838,6 +887,17 @@ mod tests {
         net::TcpListener,
     };
     use tokio_rustls::TlsAcceptor;
+
+    #[test]
+    fn literal_guard_rejects_oversized_announcement_before_parser() {
+        let mut guard = LiteralGuard::default();
+        guard.check(b"* 1 FETCH (BODY[] {", 128 * 1024).unwrap();
+        assert!(guard.check(b"999999999}\r\n", 128 * 1024).is_err());
+        let mut guard = LiteralGuard::default();
+        guard
+            .check(b"* 1 FETCH (BODY[] {3}\r\na{\n)\r\n", 128 * 1024)
+            .unwrap();
+    }
 
     #[derive(Clone, Copy)]
     enum Behaviour {
