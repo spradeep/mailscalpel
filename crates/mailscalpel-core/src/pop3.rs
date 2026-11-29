@@ -1128,3 +1128,748 @@ pub fn apply_headers(summary: &mut MessageSummary, content: &[u8]) -> Result<(),
     summary.completeness = MetadataCompleteness::Headers;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{auth::Secret, provider::ProviderKind};
+    use rcgen::generate_simple_self_signed;
+    use rustls::{
+        ServerConfig,
+        pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer},
+    };
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+        net::TcpListener,
+    };
+    use tokio_rustls::TlsAcceptor;
+
+    const HEADER: &[u8] = b"From: Synthetic Sender <sender@example.test>\r\nSubject: synthetic\r\nDate: Tue, 01 Jan 2030 00:00:00 +0000\r\n\r\n";
+    const DOT_LINE: &[u8] = b".dot-stuffed line\r\n";
+    const BODY_LINE: &[u8] = b"plain body\r\n";
+    const LARGE_REPEATS: usize = 12_800;
+
+    #[derive(Clone, Copy)]
+    enum Behaviour {
+        Normal,
+        Large,
+        Empty,
+        NoCapa,
+        NoUidl,
+        NoTop,
+        RefuseStls,
+        RejectPass,
+        MalformedStat,
+        OversizedStatus,
+        ChangedNumber,
+        DisconnectRetr,
+        BadDot,
+        WrongSize,
+        LongLine,
+        StallStat,
+    }
+
+    fn message_size(behaviour: Behaviour) -> u64 {
+        match behaviour {
+            Behaviour::Empty => 0,
+            Behaviour::Large => (HEADER.len() + DOT_LINE.len() + LARGE_REPEATS * (4096 + 2)) as u64,
+            Behaviour::LongLine => 200_002,
+            Behaviour::WrongSize => (HEADER.len() + DOT_LINE.len() + BODY_LINE.len() + 1) as u64,
+            _ => (HEADER.len() + DOT_LINE.len() + BODY_LINE.len()) as u64,
+        }
+    }
+
+    struct Fixture {
+        port: u16,
+        root: CertificateDer<'static>,
+        commands: tokio::sync::oneshot::Receiver<Vec<String>>,
+    }
+
+    async fn spawn_fixture(behaviour: Behaviour, mode: Pop3TlsMode) -> Fixture {
+        let key = generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let root = key.cert.der().clone();
+        let private =
+            PrivateKeyDer::from(PrivatePkcs8KeyDer::from(key.signing_key.serialize_der()));
+        let server = ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![root.clone()], private)
+            .unwrap();
+        let acceptor = TlsAcceptor::from(Arc::new(server));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (sender, commands) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let mut recorded = Vec::new();
+            if let Ok((socket, _)) = listener.accept().await {
+                match mode {
+                    Pop3TlsMode::Implicit => {
+                        if let Ok(mut tls) = acceptor.accept(socket).await
+                            && tls.write_all(b"+OK synthetic POP3 ready\r\n").await.is_ok()
+                        {
+                            serve(tls, behaviour, &mut recorded).await;
+                        }
+                    }
+                    Pop3TlsMode::Stls => {
+                        let mut plain = BufReader::new(socket);
+                        if plain
+                            .get_mut()
+                            .write_all(b"+OK synthetic POP3 ready\r\n")
+                            .await
+                            .is_ok()
+                        {
+                            loop {
+                                let mut line = String::new();
+                                if plain.read_line(&mut line).await.unwrap_or(0) == 0 {
+                                    break;
+                                }
+                                let verb = line.split_whitespace().next().unwrap_or("");
+                                recorded.push(verb.to_string());
+                                if verb == "CAPA" {
+                                    let response = if matches!(behaviour, Behaviour::NoCapa) {
+                                        b"-ERR CAPA absent\r\n".as_slice()
+                                    } else {
+                                        b"+OK capabilities\r\nSTLS\r\nUIDL\r\nTOP\r\n.\r\n"
+                                            .as_slice()
+                                    };
+                                    if plain.get_mut().write_all(response).await.is_err() {
+                                        break;
+                                    }
+                                } else if verb == "STLS" {
+                                    if matches!(behaviour, Behaviour::RefuseStls) {
+                                        let _ = plain
+                                            .get_mut()
+                                            .write_all(b"-ERR STLS refused\r\n")
+                                            .await;
+                                    } else {
+                                        let _ =
+                                            plain.get_mut().write_all(b"+OK begin TLS\r\n").await;
+                                        if let Ok(tls) = acceptor.accept(plain.into_inner()).await {
+                                            serve(tls, behaviour, &mut recorded).await;
+                                        }
+                                    }
+                                    break;
+                                } else {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = sender.send(recorded);
+        });
+        Fixture {
+            port,
+            root,
+            commands,
+        }
+    }
+
+    async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
+        stream: S,
+        behaviour: Behaviour,
+        recorded: &mut Vec<String>,
+    ) {
+        let mut reader = BufReader::new(stream);
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).await.unwrap_or(0) == 0 {
+                break;
+            }
+            let mut parts = line.split_whitespace();
+            let verb = parts.next().unwrap_or("");
+            let argument = parts.next().unwrap_or("");
+            // Never record USER/PASS arguments, even in synthetic tests.
+            recorded.push(match verb {
+                "LIST" | "UIDL" | "TOP" | "RETR" if !argument.is_empty() => {
+                    format!("{verb} {argument}")
+                }
+                _ => verb.to_string(),
+            });
+            let number = if matches!(behaviour, Behaviour::ChangedNumber) {
+                "2"
+            } else {
+                "1"
+            };
+            let size = message_size(behaviour);
+            let reply = match verb {
+                "CAPA" if matches!(behaviour, Behaviour::NoCapa) => "-ERR CAPA absent\r\n".into(),
+                "CAPA" => {
+                    let mut options = String::from("+OK capabilities\r\n");
+                    if !matches!(behaviour, Behaviour::NoUidl) {
+                        options.push_str("UIDL\r\n");
+                    }
+                    if !matches!(behaviour, Behaviour::NoTop) {
+                        options.push_str("TOP\r\n");
+                    }
+                    options.push_str(".\r\n");
+                    options
+                }
+                "USER" => "+OK user\r\n".into(),
+                "PASS" if matches!(behaviour, Behaviour::RejectPass) => {
+                    "-ERR synthetic-secret must not appear in diagnostics\r\n".into()
+                }
+                "PASS" => "+OK authenticated\r\n".into(),
+                "STAT" if matches!(behaviour, Behaviour::StallStat) => {
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    break;
+                }
+                "STAT" if matches!(behaviour, Behaviour::MalformedStat) => "+OK one bad\r\n".into(),
+                "STAT" if matches!(behaviour, Behaviour::OversizedStatus) => {
+                    format!("+OK {}\r\n", "x".repeat(600))
+                }
+                "STAT" if matches!(behaviour, Behaviour::Empty) => "+OK 0 0\r\n".into(),
+                "STAT" => format!("+OK 1 {size}\r\n"),
+                "LIST" if matches!(behaviour, Behaviour::Empty) && argument.is_empty() => {
+                    "+OK empty\r\n.\r\n".into()
+                }
+                "LIST" if argument.is_empty() => {
+                    format!("+OK listing\r\n{number} {size}\r\n.\r\n")
+                }
+                "LIST" if argument == number => format!("+OK {number} {size}\r\n"),
+                "LIST" => "-ERR no message\r\n".into(),
+                "UIDL" if matches!(behaviour, Behaviour::NoUidl) => "-ERR UIDL absent\r\n".into(),
+                "UIDL" if matches!(behaviour, Behaviour::Empty) && argument.is_empty() => {
+                    "+OK empty\r\n.\r\n".into()
+                }
+                "UIDL" if argument.is_empty() => {
+                    format!("+OK identifiers\r\n{number} synthetic-uidl\r\n.\r\n")
+                }
+                "UIDL" if argument == number => {
+                    format!("+OK {number} synthetic-uidl\r\n")
+                }
+                "UIDL" => "-ERR no message\r\n".into(),
+                "TOP" if matches!(behaviour, Behaviour::NoTop) => "-ERR TOP absent\r\n".into(),
+                "TOP" if argument == number => {
+                    let body = if parts.next() == Some("0") {
+                        ""
+                    } else {
+                        "preview line\r\n"
+                    };
+                    format!("+OK top\r\n{}{body}.\r\n", String::from_utf8_lossy(HEADER))
+                }
+                "TOP" => "-ERR no message\r\n".into(),
+                "RETR" if argument == number => {
+                    if reader
+                        .get_mut()
+                        .write_all(b"+OK message\r\n")
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                    if matches!(behaviour, Behaviour::DisconnectRetr) {
+                        let _ = reader.get_mut().write_all(b"partial").await;
+                        break;
+                    }
+                    if matches!(behaviour, Behaviour::BadDot) {
+                        let _ = reader.get_mut().write_all(b".bad\r\n.\r\n").await;
+                        continue;
+                    }
+                    if matches!(behaviour, Behaviour::LongLine) {
+                        let line = vec![b'L'; 200_000];
+                        if reader.get_mut().write_all(&line).await.is_err() {
+                            break;
+                        }
+                        if reader.get_mut().write_all(b"\r\n.\r\n").await.is_err() {
+                            break;
+                        }
+                        continue;
+                    }
+                    if reader.get_mut().write_all(HEADER).await.is_err()
+                        || reader
+                            .get_mut()
+                            .write_all(b"..dot-stuffed line\r\n")
+                            .await
+                            .is_err()
+                    {
+                        break;
+                    }
+                    if matches!(behaviour, Behaviour::Large) {
+                        let mut body = [b'x'; 4098];
+                        body[4096..].copy_from_slice(b"\r\n");
+                        for _ in 0..LARGE_REPEATS {
+                            if reader.get_mut().write_all(&body).await.is_err() {
+                                break;
+                            }
+                        }
+                    } else if reader.get_mut().write_all(BODY_LINE).await.is_err() {
+                        break;
+                    }
+                    if reader.get_mut().write_all(b".\r\n").await.is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                "RETR" => "-ERR no message\r\n".into(),
+                "NOOP" => "+OK no-op\r\n".into(),
+                "QUIT" => "+OK goodbye\r\n".into(),
+                _ => "-ERR unsupported\r\n".into(),
+            };
+            if reader.get_mut().write_all(reply.as_bytes()).await.is_err() || verb == "QUIT" {
+                break;
+            }
+        }
+    }
+
+    fn account(port: u16, host: &str, method: AuthMethod) -> AccountConfig {
+        AccountConfig::new(
+            AccountId::new(1).unwrap(),
+            Protocol::Pop3,
+            ProviderKind::GenericPop3,
+            host.into(),
+            port,
+            "synthetic".into(),
+            String::new(),
+            method,
+        )
+        .unwrap()
+    }
+    fn credential(method: AuthMethod) -> Credential {
+        Credential {
+            method,
+            secret: Secret::new(b"synthetic-secret".to_vec()).unwrap(),
+        }
+    }
+    async fn open(fixture: &Fixture, mode: Pop3TlsMode) -> Pop3Engine {
+        Pop3Engine::connect(
+            account(fixture.port, "localhost", AuthMethod::Password),
+            credential(AuthMethod::Password),
+            mode,
+            Pop3Limits::default(),
+            &CancellationToken::new(),
+            std::slice::from_ref(&fixture.root),
+        )
+        .await
+        .unwrap()
+    }
+    async fn first(engine: &mut Pop3Engine) -> Pop3Locator {
+        let rows = engine
+            .list_metadata(0, 1, &CancellationToken::new())
+            .await
+            .unwrap();
+        match rows.into_iter().next().unwrap().locator {
+            MessageLocator::Pop3(locator) => locator,
+            MessageLocator::Imap(_) => panic!("expected POP3 locator"),
+        }
+    }
+
+    #[tokio::test]
+    async fn implicit_tls_level_zero_top_and_read_only_transcript() {
+        let fixture = spawn_fixture(Behaviour::Normal, Pop3TlsMode::Implicit).await;
+        let mut engine = open(&fixture, Pop3TlsMode::Implicit).await;
+        assert_eq!(engine.capabilities().capa, Support::Verified);
+        assert_eq!(
+            engine
+                .stat(&CancellationToken::new())
+                .await
+                .unwrap()
+                .message_count,
+            1
+        );
+        let rows = engine
+            .list_metadata(0, 25, &CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].size_bytes, Some(message_size(Behaviour::Normal)));
+        assert_eq!(rows[0].read, None);
+        assert_eq!(rows[0].completeness, MetadataCompleteness::SizeOnly);
+        let MessageLocator::Pop3(locator) = &rows[0].locator else {
+            panic!("expected POP3 locator")
+        };
+        assert_eq!(locator.uidl(), Some("synthetic-uidl"));
+        let locator = locator.clone();
+        let mut enriched = rows[0].clone();
+        let headers = engine
+            .headers(&locator, &CancellationToken::new())
+            .await
+            .unwrap();
+        apply_headers(&mut enriched, &headers).unwrap();
+        assert_eq!(enriched.subject.as_deref(), Some("synthetic"));
+        assert_eq!(enriched.completeness, MetadataCompleteness::Headers);
+        assert_eq!(
+            engine
+                .preview_text(&locator, &CancellationToken::new())
+                .await
+                .unwrap(),
+            "preview line\r\n"
+        );
+        engine.noop(&CancellationToken::new()).await.unwrap();
+        assert!(
+            engine
+                .authorize(&RemoteOperation::Mutation(
+                    crate::policy::RemoteMutation::Pop3Delete
+                ))
+                .is_err()
+        );
+        engine.disconnect().await.unwrap();
+        let commands = fixture.commands.await.unwrap();
+        let level_zero = commands
+            .iter()
+            .position(|command| command == "UIDL")
+            .unwrap();
+        assert!(
+            !commands[..=level_zero]
+                .iter()
+                .any(|command| command.starts_with("TOP") || command.starts_with("RETR"))
+        );
+        assert!(commands.iter().any(|command| command == "TOP 1"));
+        assert!(
+            !commands
+                .iter()
+                .any(|command| command == "DELE" || command.starts_with("RETR"))
+        );
+        assert!(
+            !commands
+                .iter()
+                .any(|command| command.contains("synthetic-secret"))
+        );
+    }
+
+    #[tokio::test]
+    async fn stls_upgrade_and_refusal_never_expose_credentials() {
+        let fixture = spawn_fixture(Behaviour::Normal, Pop3TlsMode::Stls).await;
+        let mut engine = open(&fixture, Pop3TlsMode::Stls).await;
+        assert_eq!(engine.capabilities().top, Support::Advertised);
+        engine.noop(&CancellationToken::new()).await.unwrap();
+        engine.disconnect().await.unwrap();
+        let commands = fixture.commands.await.unwrap();
+        let stls = commands
+            .iter()
+            .position(|command| command == "STLS")
+            .unwrap();
+        let user = commands
+            .iter()
+            .position(|command| command == "USER")
+            .unwrap();
+        assert!(stls < user);
+        assert!(commands.iter().filter(|command| *command == "CAPA").count() >= 3);
+
+        let fixture = spawn_fixture(Behaviour::RefuseStls, Pop3TlsMode::Stls).await;
+        let err = Pop3Engine::connect(
+            account(fixture.port, "localhost", AuthMethod::Password),
+            credential(AuthMethod::Password),
+            Pop3TlsMode::Stls,
+            Pop3Limits::default(),
+            &CancellationToken::new(),
+            std::slice::from_ref(&fixture.root),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(err, rejected("STLS"));
+        let commands = fixture.commands.await.unwrap();
+        assert!(
+            !commands
+                .iter()
+                .any(|command| command == "USER" || command == "PASS")
+        );
+    }
+
+    #[tokio::test]
+    async fn certificate_hostname_and_authentication_rejection() {
+        let fixture = spawn_fixture(Behaviour::Normal, Pop3TlsMode::Implicit).await;
+        let err = Pop3Engine::connect(
+            account(fixture.port, "localhost", AuthMethod::Password),
+            credential(AuthMethod::Password),
+            Pop3TlsMode::Implicit,
+            Pop3Limits::default(),
+            &CancellationToken::new(),
+            &[],
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(err, error("TLS", ProtocolError::TlsValidationFailed));
+        let fixture = spawn_fixture(Behaviour::Normal, Pop3TlsMode::Implicit).await;
+        let err = Pop3Engine::connect(
+            account(fixture.port, "127.0.0.1", AuthMethod::Password),
+            credential(AuthMethod::Password),
+            Pop3TlsMode::Implicit,
+            Pop3Limits::default(),
+            &CancellationToken::new(),
+            std::slice::from_ref(&fixture.root),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(err, error("TLS", ProtocolError::TlsValidationFailed));
+        let fixture = spawn_fixture(Behaviour::RejectPass, Pop3TlsMode::Implicit).await;
+        let err = Pop3Engine::connect(
+            account(fixture.port, "localhost", AuthMethod::AppPassword),
+            credential(AuthMethod::AppPassword),
+            Pop3TlsMode::Implicit,
+            Pop3Limits::default(),
+            &CancellationToken::new(),
+            std::slice::from_ref(&fixture.root),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(err, error("PASS", ProtocolError::AuthenticationRejected));
+        assert!(!format!("{err:?}").contains("synthetic-secret"));
+        assert!(!format!("{err}").contains("synthetic-secret"));
+    }
+
+    #[tokio::test]
+    async fn optional_capabilities_and_explicit_retr_fallback() {
+        let fixture = spawn_fixture(Behaviour::NoCapa, Pop3TlsMode::Implicit).await;
+        let mut engine = open(&fixture, Pop3TlsMode::Implicit).await;
+        assert_eq!(engine.capabilities().capa, Support::Unsupported);
+        let locator = first(&mut engine).await;
+        assert_eq!(engine.capabilities().uidl, Support::Verified);
+        assert!(
+            engine
+                .headers(&locator, &CancellationToken::new())
+                .await
+                .is_ok()
+        );
+        assert_eq!(engine.capabilities().top, Support::Verified);
+        engine.disconnect().await.unwrap();
+
+        let fixture = spawn_fixture(Behaviour::NoUidl, Pop3TlsMode::Implicit).await;
+        let mut engine = open(&fixture, Pop3TlsMode::Implicit).await;
+        let locator = first(&mut engine).await;
+        assert_eq!(locator.uidl(), None);
+        assert_eq!(engine.capabilities().uidl, Support::Unsupported);
+        assert!(
+            engine
+                .resolve_uidl("synthetic-uidl", &CancellationToken::new())
+                .await
+                .is_err()
+        );
+        engine.disconnect().await.unwrap();
+
+        let fixture = spawn_fixture(Behaviour::NoTop, Pop3TlsMode::Implicit).await;
+        let mut engine = open(&fixture, Pop3TlsMode::Implicit).await;
+        let locator = first(&mut engine).await;
+        assert!(matches!(
+            engine.headers(&locator, &CancellationToken::new()).await,
+            Err(CoreError::CapabilityUnavailable("POP3 TOP"))
+        ));
+        let headers = engine
+            .headers_with_retr_fallback(&locator, true, &CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(headers, HEADER);
+        engine.disconnect().await.unwrap();
+        let commands = fixture.commands.await.unwrap();
+        assert!(commands.iter().any(|command| command == "RETR 1"));
+        assert!(!commands.iter().any(|command| command.starts_with("TOP")));
+        assert!(!commands.iter().any(|command| command == "DELE"));
+    }
+
+    #[tokio::test]
+    async fn empty_mailbox_and_session_local_numbers() {
+        let fixture = spawn_fixture(Behaviour::Empty, Pop3TlsMode::Implicit).await;
+        let mut engine = open(&fixture, Pop3TlsMode::Implicit).await;
+        assert_eq!(
+            engine
+                .stat(&CancellationToken::new())
+                .await
+                .unwrap()
+                .message_count,
+            0
+        );
+        assert!(
+            engine
+                .list_metadata(0, 25, &CancellationToken::new())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        engine.disconnect().await.unwrap();
+
+        let first_fixture = spawn_fixture(Behaviour::Normal, Pop3TlsMode::Implicit).await;
+        let mut first_engine = open(&first_fixture, Pop3TlsMode::Implicit).await;
+        let old = first(&mut first_engine).await;
+        let second_fixture = spawn_fixture(Behaviour::ChangedNumber, Pop3TlsMode::Implicit).await;
+        let mut second_engine = open(&second_fixture, Pop3TlsMode::Implicit).await;
+        let fresh = first(&mut second_engine).await;
+        assert_ne!(old.session_epoch(), fresh.session_epoch());
+        assert_ne!(old.message_number(), fresh.message_number());
+        assert!(second_engine.checked_locator(&old).is_err());
+        let resolved = second_engine
+            .resolve_uidl("synthetic-uidl", &CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(resolved.message_number(), fresh.message_number());
+        first_engine.disconnect().await.unwrap();
+        second_engine.disconnect().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn large_retr_is_byte_exact_and_dot_unstuffed_on_disk() {
+        use std::io::Read;
+
+        let fixture = spawn_fixture(Behaviour::Large, Pop3TlsMode::Implicit).await;
+        let mut engine = open(&fixture, Pop3TlsMode::Implicit).await;
+        let locator = first(&mut engine).await;
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "mailscalpel-p03-{}-{unique}.eml",
+            std::process::id()
+        ));
+        let mut output = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .await
+            .unwrap();
+        let written = engine
+            .stream_message(&locator, &mut output, &CancellationToken::new())
+            .await
+            .unwrap();
+        output.sync_all().await.unwrap();
+        drop(output);
+        assert_eq!(written, message_size(Behaviour::Large));
+        assert!(written > 50 * 1024 * 1024);
+        let mut file = std::fs::File::open(&path).unwrap();
+        assert_eq!(file.metadata().unwrap().len(), written);
+        let mut header = vec![0; HEADER.len()];
+        file.read_exact(&mut header).unwrap();
+        assert_eq!(header, HEADER);
+        let mut dot = vec![0; DOT_LINE.len()];
+        file.read_exact(&mut dot).unwrap();
+        assert_eq!(dot, DOT_LINE);
+        let mut block = [0u8; 4098];
+        let mut expected = [b'x'; 4098];
+        expected[4096..].copy_from_slice(b"\r\n");
+        for _ in 0..LARGE_REPEATS {
+            file.read_exact(&mut block).unwrap();
+            assert_eq!(block, expected);
+        }
+        assert_eq!(file.read(&mut block).unwrap(), 0);
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+        engine.disconnect().await.unwrap();
+        let commands = fixture.commands.await.unwrap();
+        assert!(!commands.iter().any(|command| command == "DELE"));
+    }
+
+    #[tokio::test]
+    async fn long_line_and_malformed_retr_are_bounded() {
+        let fixture = spawn_fixture(Behaviour::LongLine, Pop3TlsMode::Implicit).await;
+        let mut engine = open(&fixture, Pop3TlsMode::Implicit).await;
+        let locator = first(&mut engine).await;
+        let mut sink = MemorySink {
+            bytes: Vec::new(),
+            max: 210_000,
+        };
+        assert_eq!(
+            engine
+                .stream_message(&locator, &mut sink, &CancellationToken::new())
+                .await
+                .unwrap(),
+            200_002
+        );
+        assert_eq!(&sink.bytes[200_000..], b"\r\n");
+        engine.disconnect().await.unwrap();
+
+        for behaviour in [
+            Behaviour::DisconnectRetr,
+            Behaviour::BadDot,
+            Behaviour::WrongSize,
+        ] {
+            let fixture = spawn_fixture(behaviour, Pop3TlsMode::Implicit).await;
+            let mut engine = open(&fixture, Pop3TlsMode::Implicit).await;
+            let locator = first(&mut engine).await;
+            let mut sink = MemorySink {
+                bytes: Vec::new(),
+                max: 1024,
+            };
+            assert!(
+                engine
+                    .stream_message(&locator, &mut sink, &CancellationToken::new())
+                    .await
+                    .is_err()
+            );
+            assert!(engine.wire.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn malformed_control_timeout_cancellation_and_output_stall_drop_connection() {
+        for behaviour in [Behaviour::MalformedStat, Behaviour::OversizedStatus] {
+            let fixture = spawn_fixture(behaviour, Pop3TlsMode::Implicit).await;
+            let mut engine = open(&fixture, Pop3TlsMode::Implicit).await;
+            assert!(engine.stat(&CancellationToken::new()).await.is_err());
+            assert!(engine.wire.is_none());
+        }
+        let fixture = spawn_fixture(Behaviour::StallStat, Pop3TlsMode::Implicit).await;
+        let mut engine = Pop3Engine::connect(
+            account(fixture.port, "localhost", AuthMethod::Password),
+            credential(AuthMethod::Password),
+            Pop3TlsMode::Implicit,
+            Pop3Limits {
+                command_timeout: Duration::from_millis(20),
+                ..Pop3Limits::default()
+            },
+            &CancellationToken::new(),
+            std::slice::from_ref(&fixture.root),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            engine.stat(&CancellationToken::new()).await.err().unwrap(),
+            error("STAT", ProtocolError::Timeout)
+        );
+        assert!(engine.wire.is_none());
+
+        let fixture = spawn_fixture(Behaviour::StallStat, Pop3TlsMode::Implicit).await;
+        let mut engine = open(&fixture, Pop3TlsMode::Implicit).await;
+        let cancel = CancellationToken::new();
+        let other = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            other.cancel();
+        });
+        assert!(engine.stat(&cancel).await.is_err());
+        assert!(engine.wire.is_none());
+
+        struct PendingSink;
+        impl AsyncWrite for PendingSink {
+            fn poll_write(
+                self: Pin<&mut Self>,
+                _: &mut Context<'_>,
+                _: &[u8],
+            ) -> Poll<io::Result<usize>> {
+                Poll::Pending
+            }
+            fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+                Poll::Ready(Ok(()))
+            }
+            fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+                Poll::Ready(Ok(()))
+            }
+        }
+        let fixture = spawn_fixture(Behaviour::Normal, Pop3TlsMode::Implicit).await;
+        let mut engine = Pop3Engine::connect(
+            account(fixture.port, "localhost", AuthMethod::Password),
+            credential(AuthMethod::Password),
+            Pop3TlsMode::Implicit,
+            Pop3Limits {
+                transfer_timeout: Duration::from_millis(20),
+                ..Pop3Limits::default()
+            },
+            &CancellationToken::new(),
+            std::slice::from_ref(&fixture.root),
+        )
+        .await
+        .unwrap();
+        let locator = first(&mut engine).await;
+        assert_eq!(
+            engine
+                .stream_message(&locator, &mut PendingSink, &CancellationToken::new())
+                .await
+                .err()
+                .unwrap(),
+            error("RETR", ProtocolError::Timeout)
+        );
+        assert!(engine.wire.is_none());
+    }
+}
