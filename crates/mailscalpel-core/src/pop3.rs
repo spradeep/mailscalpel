@@ -352,7 +352,7 @@ fn validate_secret(secret: &[u8]) -> Result<(), CoreError> {
 
 type CommandFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, CoreError>> + 'a>>;
 
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum FrameState {
     LineStart,
     Line,
@@ -1704,6 +1704,7 @@ mod tests {
         second_engine.disconnect().await.unwrap();
     }
 
+    #[cfg(not(windows))]
     #[tokio::test]
     async fn large_retr_is_byte_exact_and_dot_unstuffed_on_disk() {
         use std::io::Read;
@@ -1756,6 +1757,126 @@ mod tests {
         engine.disconnect().await.unwrap();
         let commands = fixture.commands.await.unwrap();
         assert!(!commands.iter().any(|command| command == "DELE"));
+    }
+
+    #[cfg(windows)]
+    struct LargeVerifier {
+        position: usize,
+        pattern: [u8; 4098],
+    }
+    #[cfg(windows)]
+    impl LargeVerifier {
+        fn new() -> Self {
+            let mut pattern = [b'x'; 4098];
+            pattern[4096..].copy_from_slice(b"\r\n");
+            Self {
+                position: 0,
+                pattern,
+            }
+        }
+    }
+    #[cfg(windows)]
+    impl AsyncWrite for LargeVerifier {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            mut bytes: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            let consumed = bytes.len();
+            while !bytes.is_empty() {
+                let (expected, offset) = if self.position < HEADER.len() {
+                    (HEADER, self.position)
+                } else if self.position < HEADER.len() + DOT_LINE.len() {
+                    (DOT_LINE, self.position - HEADER.len())
+                } else {
+                    (
+                        self.pattern.as_slice(),
+                        (self.position - HEADER.len() - DOT_LINE.len()) % self.pattern.len(),
+                    )
+                };
+                let count = bytes.len().min(expected.len() - offset);
+                if bytes[..count] != expected[offset..offset + count] {
+                    return Poll::Ready(Err(io::Error::other("POP3 fixture byte mismatch")));
+                }
+                self.position += count;
+                bytes = &bytes[count..];
+            }
+            Poll::Ready(Ok(consumed))
+        }
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn large_retr_is_byte_exact_and_dot_unstuffed_to_bounded_sink() {
+        let fixture = spawn_fixture(Behaviour::Large, Pop3TlsMode::Implicit).await;
+        let mut engine = open(&fixture, Pop3TlsMode::Implicit).await;
+        let locator = first(&mut engine).await;
+        let mut sink = LargeVerifier::new();
+        let result = engine
+            .stream_message(&locator, &mut sink, &CancellationToken::new())
+            .await;
+        assert!(
+            result.is_ok(),
+            "large POP3 transfer failed after {} checked bytes: {result:?}",
+            sink.position
+        );
+        assert_eq!(sink.position as u64, message_size(Behaviour::Large));
+        assert!(sink.position > 50 * 1024 * 1024);
+        engine.disconnect().await.unwrap();
+        let commands = fixture.commands.await.unwrap();
+        assert!(!commands.iter().any(|command| command == "DELE"));
+    }
+
+    #[test]
+    fn multiline_framing_survives_every_chunk_boundary() {
+        let mut state = FrameState::LineStart;
+        let mut output = [0u8; CHUNK + 2];
+        let mut filled = 0;
+        for chunk in [
+            b".".as_slice(),
+            b".dot\r".as_slice(),
+            b"\nplain\r\n.".as_slice(),
+            b"\r".as_slice(),
+            b"\n".as_slice(),
+        ] {
+            for &byte in chunk {
+                framed_byte(
+                    &mut state,
+                    byte,
+                    &mut output,
+                    &mut filled,
+                    0,
+                    1024,
+                    "fixture",
+                )
+                .unwrap();
+            }
+        }
+        assert_eq!(state, FrameState::Done);
+        assert_eq!(&output[..filled], b".dot\r\nplain\r\n");
+
+        state = FrameState::LineStart;
+        filled = 0;
+        for &byte in b".\r\n" {
+            framed_byte(
+                &mut state,
+                byte,
+                &mut output,
+                &mut filled,
+                0,
+                1024,
+                "fixture",
+            )
+            .unwrap();
+        }
+        assert_eq!(state, FrameState::Done);
+        assert_eq!(filled, 0);
     }
 
     #[tokio::test]
