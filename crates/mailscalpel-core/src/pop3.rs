@@ -154,7 +154,7 @@ enum StatusLine {
 impl Wire {
     fn new(transport: Transport) -> Self {
         Self {
-            reader: BufReader::with_capacity(8192, transport),
+            reader: BufReader::with_capacity(CHUNK, transport),
         }
     }
 
