@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Status — 2026-11-29
 
-## P0.1 core architecture
+## P0.1 core architecture — complete
 
 The shared core now contains account-scoped mailbox, message and attachment identities; protocol-specific capability states; structured, redacted errors; an immutable read-only policy; standard, portable and private path resolution; a disconnected → ready → closed session lifecycle; credential acquisition boundaries; and synthetic in-memory IMAP, POP3 and Gmail mocks. No real connection, persistent credential storage, mail export or remote mutation is implemented. The GUI and CLI remain disconnected.
 
@@ -13,7 +13,7 @@ The shared core now contains account-scoped mailbox, message and attachment iden
 | Paths and cleanup | PASS | Tests cover Linux, Windows and macOS path choices, portable marker, macOS `.app` location, explicit data directory precedence, conflicts, private override and missing host directories. Private mode returns no data root; closing a mock session leaves an explicit user export untouched. No app-managed temporary files or file deletion exist. |
 | Authentication and mocks | PASS | Password, app-password and future OAuth method labels exist without login flow. Secret/account/message `Debug` output is redacted. Synthetic IMAP, POP3 and Gmail fixtures are in memory and open no socket. |
 | Local validation | PASS | Rust 1.100.1; `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`, `cargo test --workspace --locked --offline`, `cargo test --workspace --all-features --locked --offline` (16 P0.1 integration tests plus the existing core unit test), `cargo build --workspace --release --locked --offline`, `cargo build --workspace --profile compact --locked --offline`, and six Python packaging tests passed. Both local profiles were packaged with `scripts/package.py` using the `.git-local` workaround. |
-| Cross-platform CI and automatic artifacts | PENDING | P0.1 source has not yet completed a new GitHub Actions run. P0.0 workflows and security checks remain unchanged. |
+| Cross-platform CI and automatic artifacts | PASS | [Validation run](https://github.com/spradeep/mailscalpel/actions/runs/46222660092), commit `0544d9c`: Ubuntu 24.04 x64, Windows 2025 x64 and macOS 15 ARM64 passed formatting, Clippy, both workspace test modes, release and compact builds, footprint packaging and CLI smoke. Linux also passed `cargo deny` advisories/licences/sources and verified 55 licence sections. The successful run triggered [compact development artifacts](https://github.com/spradeep/mailscalpel/actions/runs/46222994333) for Linux x64, Windows x64 and macOS ARM64 from the same commit; all three uploaded. |
 
 The new core adds no dependency to `Cargo.toml` or `Cargo.lock`; all P0.1 modules use the standard library. Path resolution is a policy calculation and does not create directories. `Secret` clears its owned bytes on drop as a best effort, but this does not prevent OS swap, dumps or pre-existing copies. See [ARCHITECTURE.md](ARCHITECTURE.md) and [ADR 0003](adr/0003-p01-core-boundaries.md).
 
@@ -53,6 +53,6 @@ Standard release is performance-oriented with opt-level 3, stripped symbols and 
 
 ## Next task and outstanding decisions
 
-P0.1 local implementation is complete; cross-platform CI and fresh automatic artifacts remain to be verified before beginning P0.2. Continue the Rust + egui architecture. Choose a default distribution profile only after controlled runtime measurements, including PSS and private memory when available. Real protocol adapters, OAuth and persistent storage remain unselected. `THIRD_PARTY_NOTICES.md` contains cargo-about generated licence texts for the selected platform targets; CI checks its contents against a fresh generation.
+P0.1 acceptance checks passed locally and on native CI. P0.2 is next but has not started: implement and test a genuinely read-only IMAP adapter, TLS and bounded streaming spike. Continue the Rust + egui architecture. Choose a default distribution profile only after controlled runtime measurements, including PSS and private memory when available. Real protocol adapters, OAuth and persistent storage remain unselected. `THIRD_PARTY_NOTICES.md` contains cargo-about generated licence texts for the selected platform targets; CI checks its contents against a fresh generation.
 
 The current workspace has an empty read-only `.git` mount. Git metadata lives in `.git-local/.git`; `git -C .git-local status` works, while plain `git status` does not. Shell Git cannot consistently resolve `github.com`, so GitHub integration commits have different history from the local workaround. Re-clone into a normal directory for conventional Git use. No real mailbox or credentials were used. Actions are currently referenced by major tags (`@v4`), rather than immutable SHAs; reviewing and pinning action commits is a remaining workflow-hardening decision.
