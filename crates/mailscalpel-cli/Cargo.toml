@@ -9,3 +9,6 @@ rust-version.workspace = true
 [dependencies]
 clap.workspace = true
 mailscalpel-core.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+rpassword.workspace = true

@@ -4,6 +4,7 @@
 pub mod auth;
 pub mod capability;
 pub mod error;
+pub mod imap;
 pub mod mock;
 pub mod model;
 pub mod paths;

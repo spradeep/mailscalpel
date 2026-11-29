@@ -8,3 +8,17 @@ rust-version.workspace = true
 
 [lib]
 path = "src/lib.rs"
+
+[dependencies]
+async-imap.workspace = true
+futures-util.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+rustls.workspace = true
+log.workspace = true
+imap-proto.workspace = true
+rustls-native-certs.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
