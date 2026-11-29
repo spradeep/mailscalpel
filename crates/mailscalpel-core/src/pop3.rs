@@ -81,7 +81,7 @@ impl Default for Pop3Limits {
         Self {
             connect_timeout: Duration::from_secs(10),
             command_timeout: Duration::from_secs(30),
-            transfer_timeout: Duration::from_secs(300),
+            transfer_timeout: Duration::from_secs(600),
             max_export_bytes: 1024 * 1024 * 1024,
         }
     }
@@ -592,6 +592,9 @@ impl Pop3Engine {
         let establish = async {
             let socket = TcpStream::connect((host.as_str(), port))
                 .await
+                .map_err(|_| disconnected("connect"))?;
+            socket
+                .set_nodelay(true)
                 .map_err(|_| disconnected("connect"))?;
             let transport = match tls_mode {
                 Pop3TlsMode::Implicit => Transport::Tls(Box::pin(
@@ -1203,6 +1206,7 @@ mod tests {
         tokio::spawn(async move {
             let mut recorded = Vec::new();
             if let Ok((socket, _)) = listener.accept().await {
+                let _ = socket.set_nodelay(true);
                 match mode {
                     Pop3TlsMode::Implicit => {
                         if let Ok(mut tls) = acceptor.accept(socket).await
