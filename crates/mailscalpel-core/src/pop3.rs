@@ -1388,9 +1388,12 @@ mod tests {
                         break;
                     }
                     if matches!(behaviour, Behaviour::Large) {
-                        let mut body = [b'x'; 4098];
-                        body[4096..].copy_from_slice(b"\r\n");
-                        for _ in 0..LARGE_REPEATS {
+                        const LINES_PER_WRITE: usize = 64;
+                        let mut body = vec![b'x'; 4098 * LINES_PER_WRITE];
+                        for line in body.chunks_exact_mut(4098) {
+                            line[4096..].copy_from_slice(b"\r\n");
+                        }
+                        for _ in 0..(LARGE_REPEATS / LINES_PER_WRITE) {
                             if reader.get_mut().write_all(&body).await.is_err() {
                                 break;
                             }
