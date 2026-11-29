@@ -1816,7 +1816,7 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn large_retr_is_byte_exact_and_dot_unstuffed_to_bounded_sink() {
         let fixture = spawn_fixture(Behaviour::Large, Pop3TlsMode::Implicit).await;
         let mut engine = open(&fixture, Pop3TlsMode::Implicit).await;
