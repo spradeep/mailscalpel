@@ -7943,7 +7943,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 Used by:
 
 - tokio-util 0.7.16 — https://github.com/tokio-rs/tokio
-- tokio 1.53.1 — https://github.com/tokio-rs/tokio
+- tokio 1.53.3 — https://github.com/tokio-rs/tokio
 
 MIT License
 
