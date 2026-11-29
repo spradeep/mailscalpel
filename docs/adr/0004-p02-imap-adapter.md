@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # ADR 0004: P0.2 read-only IMAP adapter
 
-Status: provisional until native CI and streaming transcript tests pass (2026-11-29).
+Status: accepted for P0.2 after [native validation](https://github.com/spradeep/mailscalpel/actions/runs/46232216216) (2026-11-29).
 
 ## Decision
 

@@ -1,9 +1,24 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Status — 2026-11-29
 
+## P0.2 read-only IMAP engine — complete
+
+The core has a fixed-command IMAP adapter using `async-imap` 0.12.0, verified Rustls TLS, implicit TLS or required STARTTLS, password/app-password LOGIN, CAPABILITY, LIST, EXAMINE, UID SEARCH/FETCH, bounded header and text preview, BODYSTRUCTURE, and 64 KiB partial `BODY.PEEK` transfers to a caller-owned sink. Commands are mediated by the P0.1 immutable read-only policy. The diagnostic CLI prompts for the secret and offers `connect`, `folders`, `messages` and `headers`; the GUI remains disconnected. OAuth login, POP3 networking, MIME decoding and GUI integration remain outside P0.2.
+
+The synthetic TLS server tests cover valid and invalid certificates, authentication failure and redaction, STARTTLS refusal, folder attributes, UIDVALIDITY invalidation, UID metadata, `BODY.PEEK` transcript assertions, malformed responses, disconnect, timeout, cancellation, mutation rejection, 50 MiB plus 5 bytes to a bounded counting sink, and the same payload to a real temporary file. The file test checks exact length and every byte; no process peak-memory measurement or decoded attachment-streaming claim is made. The parser buffers each fetched literal, so the adapter limits every partial request to 64 KiB and rejects oversized literal announcements before the parser sees them. The 8 MiB `UID SEARCH ALL` cap may reject very large mailboxes. Real provider interoperability and physical Windows/macOS launches are unverified.
+
+`Cargo.lock` grows from 305 packages at P0.1 to 369 at P0.2 (64 additional packages). Tokio is pinned to 1.53.3 to address RUSTSEC-2026-0386. The security scan retains narrowly reasoned exceptions for two informational, unmaintained transitive crates (`chrono` and `pin-utils`) with a 2027-02-28 review date; no patched versions are available. See [ADR 0004](adr/0004-p02-imap-adapter.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [TESTING.md](TESTING.md).
+
+| P0.2 check | Result | Evidence |
+| --- | --- | --- |
+| Local formatting and packaging | PASS | `cargo fmt --all -- --check`; six `python -m unittest discover -s scripts -p 'test_*.py'` tests. |
+| Local Rust tests | NOT RUN | `cargo test --workspace --locked --offline` cannot resolve uncached `async-imap`; local crates.io DNS is unavailable. |
+| Native validation, security and footprint | PASS | [Feature-branch validation](https://github.com/spradeep/mailscalpel/actions/runs/46232216216), commit `b408b6d`: Ubuntu 24.04 x64, Windows 2025 x64 and macOS 15 ARM64 passed fmt, Clippy, workspace and all-feature tests, release and compact builds, footprint/package checks and CLI smoke. Linux also passed `cargo deny` advisories/licences/sources and complete third-party notice verification. Exact bytes and Linux glibc floors are in [BENCHMARKS.md](BENCHMARKS.md). |
+| Manual real-account IMAP test | NOT RUN | Requires maintainer action and credentials; CI uses only synthetic localhost certificates and messages. |
+
 ## P0.1 core architecture — complete
 
-The shared core now contains account-scoped mailbox, message and attachment identities; protocol-specific capability states; structured, redacted errors; an immutable read-only policy; standard, portable and private path resolution; a disconnected → ready → closed session lifecycle; credential acquisition boundaries; and synthetic in-memory IMAP, POP3 and Gmail mocks. No real connection, persistent credential storage, mail export or remote mutation is implemented. The GUI and CLI remain disconnected.
+The shared core now contains account-scoped mailbox, message and attachment identities; protocol-specific capability states; structured, redacted errors; an immutable read-only policy; standard, portable and private path resolution; a disconnected → ready → closed session lifecycle; credential acquisition boundaries; and synthetic in-memory IMAP, POP3 and Gmail mocks. At the P0.1 checkpoint, no real connection, persistent credential storage, mail export or remote mutation was implemented; both frontends were disconnected.
 
 | P0.1 check | Result | Evidence |
 | --- | --- | --- |
@@ -15,11 +30,11 @@ The shared core now contains account-scoped mailbox, message and attachment iden
 | Local validation | PASS | Rust 1.100.1; `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`, `cargo test --workspace --locked --offline`, `cargo test --workspace --all-features --locked --offline` (16 P0.1 integration tests plus the existing core unit test), `cargo build --workspace --release --locked --offline`, `cargo build --workspace --profile compact --locked --offline`, and six Python packaging tests passed. Both local profiles were packaged with `scripts/package.py` using the `.git-local` workaround. |
 | Cross-platform CI and automatic artifacts | PASS | [Validation run](https://github.com/spradeep/mailscalpel/actions/runs/46222660092), commit `0544d9c`: Ubuntu 24.04 x64, Windows 2025 x64 and macOS 15 ARM64 passed formatting, Clippy, both workspace test modes, release and compact builds, footprint packaging and CLI smoke. Linux also passed `cargo deny` advisories/licences/sources and verified 55 licence sections. The successful run triggered [compact development artifacts](https://github.com/spradeep/mailscalpel/actions/runs/46222994333) for Linux x64, Windows x64 and macOS ARM64 from the same commit; all three uploaded. |
 
-The new core adds no dependency to `Cargo.toml` or `Cargo.lock`; all P0.1 modules use the standard library. Path resolution is a policy calculation and does not create directories. `Secret` clears its owned bytes on drop as a best effort, but this does not prevent OS swap, dumps or pre-existing copies. See [ARCHITECTURE.md](ARCHITECTURE.md) and [ADR 0003](adr/0003-p01-core-boundaries.md).
+The P0.1 core added no dependency to `Cargo.toml` or `Cargo.lock`; those modules use the standard library. Path resolution is a policy calculation and does not create directories. `Secret` clears its owned bytes on drop as a best effort, but this does not prevent OS swap, dumps or pre-existing copies. See [ARCHITECTURE.md](ARCHITECTURE.md) and [ADR 0003](adr/0003-p01-core-boundaries.md).
 
 ## P0.0 finalization
 
-MailScalpel is the final product name. The three crates are `mailscalpel-core`, `mailscalpel-gui`, and `mailscalpel-cli`; the binaries are `mailscalpel` and `mailscalpel-cli`. The shared core identity, clap CLI, disconnected egui GUI, MPL-2.0 licence, pinned Rust 1.100.1 toolchain, `Cargo.lock`, native CI, and two stripped release profiles remain in place. No mail networking, persistence, or remote mutation exists. No release tag or public release was created.
+MailScalpel is the final product name. The three crates are `mailscalpel-core`, `mailscalpel-gui`, and `mailscalpel-cli`; the binaries are `mailscalpel` and `mailscalpel-cli`. The shared core identity, clap CLI, disconnected egui GUI, MPL-2.0 licence, pinned Rust 1.100.1 toolchain, `Cargo.lock`, native CI, and two stripped release profiles remain in place. At the P0.0 checkpoint, no mail networking, persistence or remote mutation existed. No release tag or public release was created.
 
 The maintainer launched the original and earlier compact GUIs on an Arch-based Linux desktop, including standalone execution outside the source repository. The maintainer subsequently confirmed successful physical launches of the final named `mailscalpel` GUI and `mailscalpel-cli` executables on that Linux desktop. The original unstripped GUI was approximately 11 MB; stripping reduced it to approximately 8.0 MB. Original RSS was 83,744 KiB versus 81,528 KiB for compact; CPU observations were 0.7% versus 0.4%. Direct libraries observed were `libgcc_s`, `libm`, and `libc`, with the system loader and vDSO present. Runtime graphics libraries included Mesa, Gallium, LLVM, EGL, Wayland, X11, DRM, and xkbcommon. No embedded browser runtime was observed. The `xkbcommon` `en_IN` warning may reflect the host environment; no locale override was added. RSS includes shared mappings and is not solely application-owned memory. PSS and private memory were not measured. Hardware, measurement method, exact original build flags, sample duration and exact MB unit were not recorded. See [BENCHMARKS.md](BENCHMARKS.md).
 
@@ -42,17 +57,17 @@ Standard release is performance-oriented with opt-level 3, stripped symbols and 
 | Gate | Status | Evidence or next step |
 | --- | --- | --- |
 | G1 Build | PASS | Locked native CI, six downloadable final-name profile artifacts, automatic compact artifacts and maintainer-confirmed final-name GUI and CLI physical launches on Linux. Windows/macOS physical GUI launches remain manual checks. |
-| G2 IMAP | NOT RUN | P0.2. |
+| G2 IMAP | PARTIAL | P0.2 native synthetic TLS/STARTTLS, authentication, LIST, EXAMINE, UID and PEEK tests pass. Real provider interoperability and read-flag preservation on a real mailbox remain unverified. |
 | G3 POP3 | NOT RUN | P0.3. |
 | G4 Gmail | NOT RUN | P0.4. |
 | G5 GUI workload | NOT RUN | P0.5. |
-| G6 Streaming | NOT RUN | P0.2 and P0.7. |
+| G6 Streaming | PARTIAL | P0.2 synthetic 50 MiB raw EML and encoded MIME-part tests; decoded attachment streaming and peak memory measurement remain for later gates. |
 | G7 Privacy | NOT RUN | P0.1 private no-write boundary passes locally; full privacy gate remains for P0.6. |
-| G8 Safety | NOT RUN | P0.1 core default lock passes locally; real protocol transcript checks remain for P0.2–P0.3. |
+| G8 Safety | PARTIAL | P0.1 core lock and P0.2 IMAP transcript checks; POP3 remains for P0.3. |
 | G9 Evidence | NOT RUN | Controlled benchmarks and broader portability report in P0.7. |
 
 ## Next task and outstanding decisions
 
-P0.1 acceptance checks passed locally and on native CI. P0.2 is next but has not started: implement and test a genuinely read-only IMAP adapter, TLS and bounded streaming spike. Continue the Rust + egui architecture. Choose a default distribution profile only after controlled runtime measurements, including PSS and private memory when available. Real protocol adapters, OAuth and persistent storage remain unselected. `THIRD_PARTY_NOTICES.md` contains cargo-about generated licence texts for the selected platform targets; CI checks its contents against a fresh generation.
+P0.2 implementation and synthetic native acceptance checks passed. P0.3 is the next milestone and has not started. Continue the Rust + egui architecture. Choose a default distribution profile only after controlled runtime measurements, including PSS and private memory when available. POP3 networking, OAuth login and persistent storage remain unimplemented. `THIRD_PARTY_NOTICES.md` contains cargo-about generated licence texts for the selected platform targets; CI checks its contents against a fresh generation.
 
 The current workspace has an empty read-only `.git` mount. Git metadata lives in `.git-local/.git`; `git -C .git-local status` works, while plain `git status` does not. Shell Git cannot consistently resolve `github.com`, so GitHub integration commits have different history from the local workaround. Re-clone into a normal directory for conventional Git use. No real mailbox or credentials were used. Actions are currently referenced by major tags (`@v4`), rather than immutable SHAs; reviewing and pinning action commits is a remaining workflow-hardening decision.
