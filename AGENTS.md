@@ -292,9 +292,9 @@ Use MPL-2.0 for project-owned source. Put unmodified official licence text in LI
 - GUI toolkit platform dependencies limit universal USB portability; portable means no application installer and no required admin access on supported compatible systems, not every OS version.
 - GitHub repository: `spradeep/mailscalpel`. Verify actual CI and artifact results rather than inferring success from workflow files.
 
-## 15. Current P0.0 finalisation boundary
+## 15. Current P0.1 boundary
 
-MailScalpel's P0.0 identity and distribution workflows are being finalised. Prepare `v0.0.1-alpha.1` but do not push the tag or publish a release without explicit owner approval. Keep the prototype disconnected and read-only. Do not start P0.1 or mail networking as part of distribution finalisation.
+P0.0 identity and distribution validation succeeded. Implement only P0.1 shared models, capabilities, errors, read-only policy, session/path rules, authentication boundaries and synthetic mock sources. Keep both frontends disconnected; do not add real IMAP/POP3 networking, attachment rewriting, persistent credentials or live OAuth. Do not begin P0.2 until P0.1 tests and cross-platform validation pass. The `v0.0.1-alpha.1` release tag remains unpushed and must not be pushed or published without explicit owner approval.
 
 ### Definition of done for every Codex task
 

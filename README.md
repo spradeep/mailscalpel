@@ -37,6 +37,6 @@ The GUI executable is named `mailscalpel` (`mailscalpel.exe` on Windows); the CL
 
 ## Project scope
 
-Private sessions, portable data, and mail protocols are planned for later P0 milestones. No app-managed mail or credential files exist yet. Future private mode cannot prevent traces in OS swap, crash dumps, antivirus, filesystem metadata, external viewers, or server logs. Explicit exports will be user-owned.
+P0.1 adds in-memory identities, read-only policy, session/path rules and synthetic protocol mocks to the shared core. The GUI and CLI do not expose mailbox operations yet. No app-managed mail or credential files exist. Actual private and portable user flows, and mail protocols, are later P0 work. Private mode cannot prevent traces in OS swap, crash dumps, antivirus, filesystem metadata, external viewers, or server logs. Explicit exports remain user-owned.
 
 MailScalpel is licensed under MPL-2.0; see [LICENSE](LICENSE). Third-party dependencies retain their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

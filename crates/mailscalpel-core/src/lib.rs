@@ -1,13 +1,22 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Shared, UI-independent P0.0 application identity.
-//!
-//! Mailbox models, safety policy, and protocol adapters begin in later milestones.
+//! UI-independent mailbox identities, read-only policy, session paths and mock data.
 
-/// Working product name shown by both frontends.
+pub mod auth;
+pub mod capability;
+pub mod error;
+pub mod mock;
+pub mod model;
+pub mod paths;
+pub mod policy;
+pub mod provider;
+pub mod session;
+pub mod source;
+
+/// Product name shown by both frontends.
 pub const APP_NAME: &str = "MailScalpel";
 
 /// A status line shared by the CLI and GUI.
-pub const STARTUP_STATUS: &str = "P0.0 prototype — disconnected; no mailbox access";
+pub const STARTUP_STATUS: &str = "P0.1 prototype — disconnected; no mailbox access";
 
 #[cfg(test)]
 mod tests {
