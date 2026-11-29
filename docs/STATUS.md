@@ -14,6 +14,7 @@ The synthetic TLS server tests cover valid and invalid certificates, authenticat
 | Local formatting and packaging | PASS | `cargo fmt --all -- --check`; six `python -m unittest discover -s scripts -p 'test_*.py'` tests. |
 | Local Rust tests | NOT RUN | `cargo test --workspace --locked --offline` cannot resolve uncached `async-imap`; local crates.io DNS is unavailable. |
 | Native validation, security and footprint | PASS | [Feature-branch validation](https://github.com/spradeep/mailscalpel/actions/runs/46232216216), commit `b408b6d`: Ubuntu 24.04 x64, Windows 2025 x64 and macOS 15 ARM64 passed fmt, Clippy, workspace and all-feature tests, release and compact builds, footprint/package checks and CLI smoke. Linux also passed `cargo deny` advisories/licences/sources and complete third-party notice verification. Exact bytes and Linux glibc floors are in [BENCHMARKS.md](BENCHMARKS.md). |
+| Main-branch validation and automatic downloads | PASS | [Main validation](https://github.com/spradeep/mailscalpel/actions/runs/46232663794) and [compact development artifacts](https://github.com/spradeep/mailscalpel/actions/runs/46233280052), both for commit `f53b19b`. All four validation jobs passed; the artifact workflow uploaded Linux x64, Windows x64 and macOS ARM64 compact archives with checksums and footprint reports. |
 | Manual real-account IMAP test | NOT RUN | Requires maintainer action and credentials; CI uses only synthetic localhost certificates and messages. |
 
 ## P0.1 core architecture — complete
