@@ -1485,6 +1485,15 @@ mod tests {
         file.seek(SeekFrom::End(-16)).unwrap();
         file.read_exact(&mut sample).unwrap();
         assert_eq!(sample, [b'x'; 16]);
+        file.seek(SeekFrom::Start(0)).unwrap();
+        let mut block = [0; CHUNK];
+        loop {
+            let read = file.read(&mut block).unwrap();
+            if read == 0 {
+                break;
+            }
+            assert!(block[..read].iter().all(|byte| *byte == b'x'));
+        }
         drop(file);
         std::fs::remove_file(path).unwrap();
         engine.disconnect().await.unwrap();
