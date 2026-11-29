@@ -957,7 +957,7 @@ mod tests {
         commands: tokio::sync::oneshot::Receiver<Vec<String>>,
     }
 
-    async fn fixture(behaviour: Behaviour, starttls: bool) -> Fixture {
+    async fn spawn_fixture(behaviour: Behaviour, starttls: bool) -> Fixture {
         let key = generate_simple_self_signed(vec!["localhost".into()]).unwrap();
         let root = key.cert.der().clone();
         let private =
@@ -1119,7 +1119,7 @@ mod tests {
                         .and_then(|s| s.split('.').next())
                         .and_then(|s| s.parse::<usize>().ok())
                         .unwrap_or(0);
-                    let total = 50 * 1024 * 1024 + 5;
+                    let total: usize = 50 * 1024 * 1024 + 5;
                     let size = total.saturating_sub(offset).min(CHUNK);
                     let header = format!("* 1 FETCH (UID 42 BODY[]<{offset}> {{{size}}}\r\n");
                     if reader.get_mut().write_all(header.as_bytes()).await.is_err() {
@@ -1195,7 +1195,7 @@ mod tests {
 
     #[tokio::test]
     async fn tls_read_operations_are_uid_based_and_nonmutating() {
-        let fixture = fixture(Behaviour::Normal, false).await;
+        let fixture = spawn_fixture(Behaviour::Normal, false).await;
         let mut engine = open(&fixture, false).await;
         assert_eq!(engine.capabilities().special_use, Support::Advertised);
         let folders = engine
@@ -1244,11 +1244,11 @@ mod tests {
 
     #[tokio::test]
     async fn starttls_and_certificate_rejection() {
-        let fixture = fixture(Behaviour::Normal, true).await;
+        let fixture = spawn_fixture(Behaviour::Normal, true).await;
         let engine = open(&fixture, true).await;
         engine.disconnect().await.unwrap();
         assert!(fixture.commands.await.unwrap().contains(&"STARTTLS".into()));
-        let fixture = fixture(Behaviour::Normal, false).await;
+        let fixture = spawn_fixture(Behaviour::Normal, false).await;
         let err = ImapEngine::connect(
             account(fixture.port),
             credential(),
@@ -1265,7 +1265,7 @@ mod tests {
 
     #[tokio::test]
     async fn errors_are_redacted_and_connection_is_discarded() {
-        let fixture = fixture(Behaviour::RejectLogin, false).await;
+        let fixture = spawn_fixture(Behaviour::RejectLogin, false).await;
         let err = ImapEngine::connect(
             account(fixture.port),
             credential(),
@@ -1280,7 +1280,7 @@ mod tests {
         assert_eq!(err, error("LOGIN", ProtocolError::AuthenticationRejected));
         assert!(!format!("{err:?}").contains("synthetic-secret"));
         assert!(!format!("{err}").contains("secret-would-leak"));
-        let fixture = fixture(Behaviour::Disconnect, false).await;
+        let fixture = spawn_fixture(Behaviour::Disconnect, false).await;
         let mut engine = open(&fixture, false).await;
         assert!(
             engine
@@ -1288,7 +1288,7 @@ mod tests {
                 .await
                 .is_err()
         );
-        let fixture = fixture(Behaviour::Malformed, false).await;
+        let fixture = spawn_fixture(Behaviour::Malformed, false).await;
         let mut engine = open(&fixture, false).await;
         assert!(
             engine
@@ -1307,7 +1307,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancellation_timeout_and_mutation_gate() {
-        let fixture = fixture(Behaviour::Stall, false).await;
+        let fixture = spawn_fixture(Behaviour::Stall, false).await;
         let mut engine = open(&fixture, false).await;
         let cancel = CancellationToken::new();
         let another = cancel.clone();
@@ -1324,7 +1324,7 @@ mod tests {
                 ))
                 .is_err()
         );
-        let fixture = fixture(Behaviour::Stall, false).await;
+        let fixture = spawn_fixture(Behaviour::Stall, false).await;
         let mut engine = ImapEngine::connect(
             account(fixture.port),
             credential(),
@@ -1350,7 +1350,7 @@ mod tests {
 
     #[tokio::test]
     async fn large_raw_fetch_is_chunked_and_bounded() {
-        let fixture = fixture(Behaviour::Normal, false).await;
+        let fixture = spawn_fixture(Behaviour::Normal, false).await;
         let mut engine = open(&fixture, false).await;
         let locator = examined(&mut engine).await;
         struct Count {
@@ -1401,7 +1401,7 @@ mod tests {
     async fn large_raw_fetch_reaches_a_file_without_whole_message_buffering() {
         use std::io::{Read, Seek, SeekFrom};
 
-        let fixture = fixture(Behaviour::Normal, false).await;
+        let fixture = spawn_fixture(Behaviour::Normal, false).await;
         let mut engine = open(&fixture, false).await;
         let locator = examined(&mut engine).await;
         let unique = std::time::SystemTime::now()
