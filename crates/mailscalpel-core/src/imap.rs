@@ -1288,6 +1288,15 @@ mod tests {
                 .await
                 .is_err()
         );
+        let fixture = fixture(Behaviour::Malformed, false).await;
+        let mut engine = open(&fixture, false).await;
+        assert!(
+            engine
+                .list_folders(&CancellationToken::new())
+                .await
+                .is_err()
+        );
+        assert!(engine.session.is_none());
         assert!(
             engine
                 .list_folders(&CancellationToken::new())
@@ -1385,6 +1394,47 @@ mod tests {
             12
         );
         assert_eq!(part_sink.bytes, 12);
+        engine.disconnect().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn large_raw_fetch_reaches_a_file_without_whole_message_buffering() {
+        use std::io::{Read, Seek, SeekFrom};
+
+        let fixture = fixture(Behaviour::Normal, false).await;
+        let mut engine = open(&fixture, false).await;
+        let locator = examined(&mut engine).await;
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "mailscalpel-p02-{}-{unique}.eml",
+            std::process::id()
+        ));
+        let mut output = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .await
+            .unwrap();
+        let written = engine
+            .stream_message(&locator, &mut output, &CancellationToken::new())
+            .await
+            .unwrap();
+        output.sync_all().await.unwrap();
+        drop(output);
+        assert_eq!(written, 50 * 1024 * 1024 + 5);
+        let mut file = std::fs::File::open(&path).unwrap();
+        assert_eq!(file.metadata().unwrap().len(), written);
+        let mut sample = [0; 16];
+        file.read_exact(&mut sample).unwrap();
+        assert_eq!(sample, [b'x'; 16]);
+        file.seek(SeekFrom::End(-16)).unwrap();
+        file.read_exact(&mut sample).unwrap();
+        assert_eq!(sample, [b'x'; 16]);
+        drop(file);
+        std::fs::remove_file(path).unwrap();
         engine.disconnect().await.unwrap();
     }
 }
