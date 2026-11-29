@@ -17,7 +17,7 @@ pub mod source;
 pub const APP_NAME: &str = "MailScalpel";
 
 /// A status line shared by the CLI and GUI.
-pub const STARTUP_STATUS: &str = "P0.1 prototype — disconnected; no mailbox access";
+pub const STARTUP_STATUS: &str = "P0.2 prototype — disconnected; CLI IMAP diagnostics available";
 
 #[cfg(test)]
 mod tests {

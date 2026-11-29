@@ -19,7 +19,7 @@ use async_imap::{
     types::{Fetch, Flag},
 };
 use futures_util::StreamExt;
-use imap_proto::SectionPath;
+use imap_proto::{Capability as WireCapability, Response, SectionPath, Status};
 use rustls::{
     ClientConfig, RootCertStore,
     pki_types::{CertificateDer, ServerName},
@@ -256,6 +256,55 @@ impl AsyncWrite for BudgetedIo {
 type Connection = WireSession<BudgetedIo>;
 type CommandFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, CoreError>> + Send + 'a>>;
 
+#[derive(Default)]
+struct PreauthCaps {
+    starttls: bool,
+    login_disabled: bool,
+}
+async fn preauth_capabilities(
+    client: &mut Client<BudgetedIo>,
+    tag: &'static str,
+) -> Result<PreauthCaps, CoreError> {
+    // Fixed tag avoids colliding with async-imap's A-prefixed command counter.
+    client
+        .get_mut()
+        .write_all(format!("{tag} CAPABILITY\r\n").as_bytes())
+        .await
+        .map_err(|_| disconnected("CAPABILITY"))?;
+    let mut result = PreauthCaps::default();
+    let mut seen = false;
+    loop {
+        let response = client
+            .read_response()
+            .await
+            .map_err(|_| malformed("CAPABILITY"))?
+            .ok_or_else(|| disconnected("CAPABILITY"))?;
+        match response.parsed() {
+            Response::Capabilities(caps) => {
+                seen = true;
+                result.starttls = caps.iter().any(|cap| matches!(cap, WireCapability::Atom(name) if name.eq_ignore_ascii_case("STARTTLS")));
+                result.login_disabled = caps.iter().any(|cap| matches!(cap, WireCapability::Atom(name) if name.eq_ignore_ascii_case("LOGINDISABLED")));
+            }
+            Response::Done {
+                tag: received,
+                status,
+                ..
+            } if received.0 == tag => {
+                return if *status == Status::Ok && seen {
+                    Ok(result)
+                } else {
+                    Err(malformed("CAPABILITY"))
+                };
+            }
+            Response::Data {
+                status: Status::Bye,
+                ..
+            } => return Err(disconnected("CAPABILITY")),
+            _ => {}
+        }
+    }
+}
+
 pub struct ImapEngine {
     account: AccountConfig,
     session: Option<Connection>,
@@ -335,11 +384,8 @@ impl ImapEngine {
                 .ok_or_else(|| disconnected("greeting"))?;
             if tls_mode == TlsMode::StartTls {
                 budget.store(SMALL_RESPONSE, Ordering::Relaxed);
-                let capabilities = client
-                    .capabilities()
-                    .await
-                    .map_err(|_| malformed("CAPABILITY"))?;
-                if !capabilities.has_str("STARTTLS") {
+                let capabilities = preauth_capabilities(&mut client, "M0").await?;
+                if !capabilities.starttls {
                     return Err(rejected("STARTTLS unavailable"));
                 }
                 budget.store(SMALL_RESPONSE, Ordering::Relaxed);
@@ -360,11 +406,8 @@ impl ImapEngine {
                 client = Client::new(wire);
             }
             budget.store(SMALL_RESPONSE, Ordering::Relaxed);
-            let caps = client
-                .capabilities()
-                .await
-                .map_err(|_| malformed("CAPABILITY"))?;
-            if caps.has_str("LOGINDISABLED") {
+            let caps = preauth_capabilities(&mut client, "M1").await?;
+            if caps.login_disabled {
                 return Err(rejected("LOGIN disabled"));
             }
             // LOGIN is issued only after verified TLS. The library validates CR/LF input.
