@@ -1017,10 +1017,10 @@ mod tests {
                 if let Ok(tls) = acceptor.accept(stream).await {
                     serve(tls, behaviour, &mut recorded).await;
                 }
-            } else if let Ok(mut tls) = acceptor.accept(stream).await {
-                if tls.write_all(b"* OK synthetic server\r\n").await.is_ok() {
-                    serve(tls, behaviour, &mut recorded).await;
-                }
+            } else if let Ok(mut tls) = acceptor.accept(stream).await
+                && tls.write_all(b"* OK synthetic server\r\n").await.is_ok()
+            {
+                serve(tls, behaviour, &mut recorded).await;
             }
             let _ = sender.send(recorded);
         });
@@ -1046,14 +1046,9 @@ mod tests {
                 break;
             };
             let verb = command.split_whitespace().next().unwrap_or("");
-            recorded.push(if verb == "UID" {
-                command
-                    .split_whitespace()
-                    .take(2)
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            } else {
-                verb.to_string()
+            recorded.push(match verb {
+                "UID" => command.to_string(),
+                _ => verb.to_string(),
             });
             let reply = match verb {
                 "CAPABILITY" => format!(
@@ -1173,7 +1168,7 @@ mod tests {
             },
             ImapLimits::default(),
             &CancellationToken::new(),
-            &[fixture.root.clone()],
+            std::slice::from_ref(&fixture.root),
         )
         .await
         .unwrap()
@@ -1235,7 +1230,15 @@ mod tests {
         engine.disconnect().await.unwrap();
         let commands = fixture.commands.await.unwrap();
         assert!(commands.contains(&"EXAMINE".into()));
-        assert!(commands.iter().any(|s| s == "UID FETCH"));
+        assert!(commands.iter().any(|s| s.starts_with("UID FETCH")));
+        assert!(commands.iter().any(|s| s.contains("BODY.PEEK[HEADER]")));
+        assert!(commands.iter().any(|s| s.contains("BODY.PEEK[TEXT]")));
+        assert!(
+            commands
+                .iter()
+                .filter(|s| s.starts_with("UID FETCH"))
+                .all(|s| !s.contains(" BODY["))
+        );
         assert!(!commands.iter().any(|s| matches!(
             s.as_str(),
             "SELECT" | "STORE" | "DELETE" | "EXPUNGE" | "APPEND" | "MOVE" | "COPY"
@@ -1272,7 +1275,7 @@ mod tests {
             TlsMode::Implicit,
             ImapLimits::default(),
             &CancellationToken::new(),
-            &[fixture.root.clone()],
+            std::slice::from_ref(&fixture.root),
         )
         .await
         .err()
@@ -1334,7 +1337,7 @@ mod tests {
                 ..ImapLimits::default()
             },
             &CancellationToken::new(),
-            &[fixture.root.clone()],
+            std::slice::from_ref(&fixture.root),
         )
         .await
         .unwrap();
