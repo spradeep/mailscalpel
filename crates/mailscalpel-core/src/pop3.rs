@@ -1108,9 +1108,11 @@ pub fn apply_headers(summary: &mut MessageSummary, content: &[u8]) -> Result<(),
         .ok_or_else(|| malformed("TOP headers"))?;
     for line in content[..end].split(|byte| *byte == b'\n') {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
-        let Some((name, value)) = line.split_once(|byte| *byte == b':') else {
+        let Some(colon) = line.iter().position(|byte| *byte == b':') else {
             continue;
         };
+        let (name, value_with_colon) = line.split_at(colon);
+        let value = &value_with_colon[1..];
         let value = String::from_utf8_lossy(value)
             .trim()
             .chars()
