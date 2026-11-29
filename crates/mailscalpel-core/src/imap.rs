@@ -366,7 +366,7 @@ impl ImapEngine {
                 .map_err(|_| disconnected("connect"))?;
             let stream = match tls_mode {
                 TlsMode::Implicit => Transport::Tls(Box::pin(
-                    tls.connect(domain, tcp)
+                    tls.connect(domain.clone(), tcp)
                         .await
                         .map_err(|_| error("TLS", ProtocolError::TlsValidationFailed))?,
                 )),

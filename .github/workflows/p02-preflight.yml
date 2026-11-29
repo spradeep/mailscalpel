@@ -1,0 +1,27 @@
+name: P0.2 dependency preflight
+
+on:
+  push:
+    branches: [codex/p02-imap]
+
+permissions:
+  contents: write
+
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - run: rustup default 1.100.1
+      - run: cargo generate-lockfile
+      - run: cargo install cargo-about --version 0.9.3 --features cli --locked
+      - run: cargo about generate -o THIRD_PARTY_NOTICES.md about.hbs
+      - name: Commit resolved dependency files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock THIRD_PARTY_NOTICES.md
+          git commit -m "Refresh P0.2 dependency lock and notices"
+          git push
