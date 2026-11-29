@@ -1390,7 +1390,7 @@ mod tests {
                     if matches!(behaviour, Behaviour::Large) {
                         const LINES_PER_WRITE: usize = 64;
                         let mut body = vec![b'x'; 4098 * LINES_PER_WRITE];
-                        for line in body.chunks_exact_mut(4098) {
+                        for line in body.as_chunks_mut::<4098>().0 {
                             line[4096..].copy_from_slice(b"\r\n");
                         }
                         for _ in 0..(LARGE_REPEATS / LINES_PER_WRITE) {
