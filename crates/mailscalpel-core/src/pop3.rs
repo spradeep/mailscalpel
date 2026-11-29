@@ -1719,17 +1719,19 @@ mod tests {
             "mailscalpel-p03-{}-{unique}.eml",
             std::process::id()
         ));
-        let mut output = tokio::fs::OpenOptions::new()
+        let file = tokio::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&path)
             .await
             .unwrap();
+        let mut output = tokio::io::BufWriter::with_capacity(256 * 1024, file);
         let written = engine
             .stream_message(&locator, &mut output, &CancellationToken::new())
             .await
             .unwrap();
-        output.sync_all().await.unwrap();
+        output.flush().await.unwrap();
+        output.get_ref().sync_all().await.unwrap();
         drop(output);
         assert_eq!(written, message_size(Behaviour::Large));
         assert!(written > 50 * 1024 * 1024);
