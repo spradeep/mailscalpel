@@ -7,6 +7,8 @@ MailScalpel is currently a **disconnected, read-only technical prototype**. It o
 
 The latest successful [compact development artifacts](https://github.com/spradeep/mailscalpel/actions/workflows/dev-artifacts.yml) contain builds for Linux x86_64, Windows x86_64, and macOS ARM64. Open a workflow run, download the artifact for your OS, and extract GitHub's outer ZIP. It contains a MailScalpel product ZIP, its `.sha256` checksum, and a JSON footprint report. Extract the product ZIP after verifying its checksum. The [manual artifact workflow](https://github.com/spradeep/mailscalpel/actions/workflows/artifacts.yml) also builds both standard and compact profiles.
 
+On Linux, verify the product ZIP with `sha256sum -c mailscalpel-*.zip.sha256`; on macOS use `shasum -a 256 -c mailscalpel-*.zip.sha256`. In PowerShell, use `Get-FileHash .\mailscalpel-*.zip -Algorithm SHA256` and compare its value with the `.sha256` file.
+
 | OS | GUI | CLI help |
 | --- | --- | --- |
 | Linux | `./mailscalpel` | `./mailscalpel-cli --help` |
@@ -35,6 +37,6 @@ The GUI executable is named `mailscalpel` (`mailscalpel.exe` on Windows); the CL
 
 ## Project scope
 
-Private sessions, portable data, and mail protocols are planned for later P0 milestones. No app-managed mail or credential files exist yet. Future private mode cannot prevent traces in OS swap, crash dumps, antivirus, filesystem metadata, external viewers, or server logs. Explicit exports will be user-owned.
+P0.1 adds in-memory identities, read-only policy, session/path rules and synthetic protocol mocks to the shared core. The GUI and CLI do not expose mailbox operations yet. No app-managed mail or credential files exist. Actual private and portable user flows, and mail protocols, are later P0 work. Private mode cannot prevent traces in OS swap, crash dumps, antivirus, filesystem metadata, external viewers, or server logs. Explicit exports remain user-owned.
 
 MailScalpel is licensed under MPL-2.0; see [LICENSE](LICENSE). Third-party dependencies retain their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
