@@ -254,3 +254,47 @@ pub fn synthetic_gmail(account: AccountId) -> Result<MockFixture, CoreError> {
     }
     Ok(fixture)
 }
+
+/// Synthetic Gmail rows with missing extension metadata.
+/// This fixture is for proving that accounting stays partial rather than inventing IDs.
+pub fn synthetic_gmail_partial(account: AccountId) -> Result<MockFixture, CoreError> {
+    let inbox = MailboxId::new(account, "Inbox".to_owned())?;
+    let with_id = MessageSummary::new(MessageLocator::Imap(ImapLocator {
+        mailbox: inbox.clone(),
+        uid_validity: NonZeroU32::MIN,
+        uid: NonZeroU32::MIN,
+    }));
+    let mut with_id = with_id;
+    with_id.size_bytes = Some(100);
+    with_id.set_gmail(GmailMetadata {
+        message_id: GmailMessageId {
+            account,
+            value: 9_007_199_254_740_993,
+        },
+        thread_id: None,
+        labels: vec!["Inbox".to_owned(), "日本語".to_owned()],
+    })?;
+
+    let missing_id = MessageSummary::new(MessageLocator::Imap(ImapLocator {
+        mailbox: inbox.clone(),
+        uid_validity: NonZeroU32::MIN,
+        uid: NonZeroU32::new(2).ok_or(CoreError::InvalidIdentity("synthetic UID"))?,
+    }));
+
+    let mut missing_size = MessageSummary::new(MessageLocator::Imap(ImapLocator {
+        mailbox: inbox.clone(),
+        uid_validity: NonZeroU32::MIN,
+        uid: NonZeroU32::new(3).ok_or(CoreError::InvalidIdentity("synthetic UID"))?,
+    }));
+    missing_size.set_gmail(GmailMetadata {
+        message_id: GmailMessageId { account, value: 43 },
+        thread_id: None,
+        labels: vec!["All Mail".to_owned()],
+    })?;
+
+    Ok(MockFixture {
+        mailboxes: vec![inbox],
+        messages: vec![with_id, missing_id, missing_size],
+        previews: Vec::new(),
+    })
+}

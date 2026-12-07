@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: MPL-2.0
 [advisories]
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45 is transitive through async-imap 0.12; informational unmaintained advisory, no patched version; review by 2027-02-28" },
+    { id = "RUSTSEC-2026-0441", reason = "pin-utils 0.1.1 is transitive through async-imap 0.12; informational unmaintained advisory, no patched version; review by 2027-02-28" },
+]
 
 [licenses]
 # This is provisional until the resolved graph can be reviewed.

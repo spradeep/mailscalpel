@@ -4,10 +4,12 @@
 pub mod auth;
 pub mod capability;
 pub mod error;
+pub mod imap;
 pub mod mock;
 pub mod model;
 pub mod paths;
 pub mod policy;
+pub mod pop3;
 pub mod provider;
 pub mod session;
 pub mod source;
@@ -16,7 +18,8 @@ pub mod source;
 pub const APP_NAME: &str = "MailScalpel";
 
 /// A status line shared by the CLI and GUI.
-pub const STARTUP_STATUS: &str = "P0.1 prototype — disconnected; no mailbox access";
+pub const STARTUP_STATUS: &str =
+    "P0.3 prototype — disconnected; CLI IMAP and POP3 diagnostics available";
 
 #[cfg(test)]
 mod tests {

@@ -13,6 +13,17 @@ version = "0.0.1"
 mailscalpel-core = { path = "crates/mailscalpel-core" }
 clap = { version = "=4.6.10", features = ["derive"] }
 eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+async-imap = { version = "=0.12.0", default-features = false, features = ["runtime-tokio"] }
+futures-util = "=0.3.32"
+tokio = { version = "=1.53.3", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { version = "=0.26.4", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "=0.8.3"
+tokio-util = { version = "=0.7.16", features = ["rt"] }
+rpassword = "=7.5.5"
+rcgen = "=0.14.10"
+log = { version = "=0.4.34", features = ["max_level_debug"] }
+imap-proto = "=0.17.0"
 
 [profile.release]
 opt-level = 3

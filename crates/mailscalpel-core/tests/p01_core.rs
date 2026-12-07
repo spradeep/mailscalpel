@@ -3,14 +3,17 @@ use mailscalpel_core::{
     auth::{AuthMethod, Credential, CredentialSource, Secret},
     capability::{Capabilities, Capability, ImapCapabilities, Pop3Capabilities, Support},
     error::{CoreError, ProtocolError},
-    mock::{MockImap, MockPop3, synthetic_gmail, synthetic_imap, synthetic_pop3},
+    mock::{
+        MockImap, MockPop3, synthetic_gmail, synthetic_gmail_partial, synthetic_imap,
+        synthetic_pop3,
+    },
     model::{
         AccountConfig, AccountId, AttachmentId, GmailMessageId, GmailMetadata, ImapLocator,
         MailboxId, MessageLocator, MessageSummary, Pop3Locator, Protocol,
     },
     paths::{PathContext, Platform, SessionMode, SessionSettings, resolve_paths},
     policy::{ReadOnlyPolicy, ReadOperation, RemoteMutation, RemoteOperation},
-    provider::ProviderKind,
+    provider::{GmailAccountingCompleteness, ProviderKind, gmail_storage},
     session::{Session, SessionState},
     source::{MailboxSource, ReadResponse},
 };
@@ -428,6 +431,25 @@ fn mock_imap_and_gmail_are_synthetic_and_account_scoped() {
     let folders = source.read(ReadOperation::ListMailboxes).unwrap();
     assert!(matches!(folders, ReadResponse::Mailboxes(items) if items.len() == 3));
     assert_eq!(source.operations().len(), 1);
+}
+
+#[test]
+fn gmail_accounting_deduplicates_entries_and_reports_partial_metadata() {
+    let id = account_id(1);
+    let complete = synthetic_gmail(id).unwrap();
+    let summary = gmail_storage(&complete.messages).unwrap();
+    assert_eq!(summary.logical_entry_count, 3);
+    assert_eq!(summary.logical_bytes, Some(30 * 1024 * 1024));
+    assert_eq!(summary.unique_message_count, Some(1));
+    assert_eq!(summary.unique_message_bytes, Some(10 * 1024 * 1024));
+    assert_eq!(summary.completeness, GmailAccountingCompleteness::Complete);
+
+    let partial = synthetic_gmail_partial(id).unwrap();
+    let summary = gmail_storage(&partial.messages).unwrap();
+    assert_eq!(summary.missing_identity_count, 1);
+    assert_eq!(summary.unique_message_count, None);
+    assert_eq!(summary.unique_message_bytes, None);
+    assert_eq!(summary.completeness, GmailAccountingCompleteness::Partial);
 }
 
 #[test]
